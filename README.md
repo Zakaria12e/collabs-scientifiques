@@ -42,10 +42,14 @@ Le graphe est `ogbl-collab`, de l'Open Graph Benchmark, issu du Microsoft Academ
 | Voisinage | Adamic-Adar | Σ 1 / ln k(w), pour w dans Γ(u) ∩ Γ(v) |
 | Voisinage | Allocation de ressources | Σ 1 / k(w), pour w dans Γ(u) ∩ Γ(v) |
 | Degrés | Attachement préférentiel | k(u) · k(v) |
-| Chemins | Katz | Σ βˡ (Aˡ)ᵤᵥ pour l de 1 à 8, avec β = 0,5 / λ₁ |
+| Marches | Katz | Σ βˡ (Aˡ)ᵤᵥ pour l de 1 à 8, avec β = 0,5 / λ₁ |
 | Marche aléatoire | PageRank personnalisé | πᵤ(v) + πᵥ(u), probabilité de retour 0,15 |
 
+(Aˡ)ᵤᵥ compte les marches de longueur l entre u et v. Une marche peut repasser par le même sommet, contrairement à un chemin.
+
 Les algorithmes sont écrits à la main en TypeScript, sans bibliothèque de graphe ni modèle entraîné : voir `server/src/predictors`.
+
+La page Méthodes les déroule pas à pas sur un petit graphe à 5 sommets. Elle appelle directement ces fichiers : ce qu'on y voit est le code qui fait les prédictions, pas une copie pour la démonstration.
 
 ## Le protocole
 
