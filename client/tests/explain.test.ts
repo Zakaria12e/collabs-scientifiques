@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PredictionDetails, Profile, RevealedCollaboration } from '../src/api/types';
 import { count, formatRank, formatScore } from '../src/lib/format';
-import { explainPrediction, missedMention } from '../src/researcher/explain';
+import { explainPrediction, introduce, missedMention } from '../src/researcher/explain';
 
 // Intl sépare les milliers par une espace insécable étroite.
 const plain = (text: string) => text.replace(/\s/g, ' ');
@@ -30,6 +30,15 @@ const profile = (method: Profile['method'], predictions: PredictionDetails[], to
 });
 const explain = (method: Profile['method'], changes: Partial<PredictionDetails> = {}) =>
   explainPrediction(profile(method, [prediction(changes)]), prediction(changes)).map(plain);
+
+describe('phrase d’introduction', () => {
+  it('suit l’année T et le vrai nombre de prédictions', () => {
+    const ten = Array.from({ length: 10 }, (_, i) => prediction({ id: 50 + i }));
+    expect(introduce(profile('aa', ten))).toBe('En bleu, les 10 collaborations prédites pour 2018-2019.');
+    expect(introduce({ ...profile('aa', ten.slice(0, 1)), year: 2009 })).toBe('En bleu, la collaboration prédite pour 2010-2011.');
+    expect(introduce(profile('aa', []))).toBe('Aucune collaboration prédite pour 2018-2019.');
+  });
+});
 
 describe('phrases d’explication', () => {
   it('suivent la formule de chaque méthode', () => {
@@ -66,7 +75,8 @@ describe('mention d’une collaboration non prédite', () => {
   it('donne le rang, ou la raison de son absence', () => {
     expect(missedMention(missed({}), 10, true)).toBe('24e');
     expect(missedMention(missed({ tiedCount: 5 }), 10, true)).toBe('24e à égalité');
-    expect(missedMention(missed({ rank: 2, tiedCount: 15 }), 10, true)).toBe('2e à égalité, non tiré au sort');
+    expect(missedMention(missed({ rank: 2, tiedCount: 15 }), 10, true)).toBe('À égalité avec la 2e, écartée par tirage au sort');
+    expect(missedMention(missed({ rank: 1, tiedCount: 15 }), 10, true)).toContain('la 1re');
     const unscored = missed({ status: 'unscored', rank: null, tiedCount: null });
     expect(missedMention(unscored, 10, true)).toBe('aucun voisin commun');
     expect(missedMention(unscored, 10, false)).toBe('score nul');

@@ -54,3 +54,5 @@ export const recordTrial = ({ id, year, method }: View, source: TrialSource) =>
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ researcher: Number(id), year, method, source }),
   });
+
+export const clearTrials = () => request<TrialSummary>('/trials', { method: 'DELETE' });

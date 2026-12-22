@@ -1,7 +1,16 @@
-import type { Collaborator, PredictionDetails, Profile, RevealedCollaboration } from '@/api/types';
+import type { Collaborator, CommonNeighbor, PredictionDetails, Profile, RevealedCollaboration } from '@/api/types';
 import { count, formatInteger, formatRank } from '@/lib/format';
 
 /** Les phrases de l'écran, toujours construites sur les vrais nombres. */
+
+/** Ce que montre le graphe avant la révélation. */
+export function introduce({ predictions, year }: Profile): string {
+  const period = `${year + 1}-${year + 2}`;
+  if (predictions.length === 0) return `Aucune collaboration prédite pour ${period}.`;
+  return predictions.length === 1
+    ? `En bleu, la collaboration prédite pour ${period}.`
+    : `En bleu, les ${predictions.length} collaborations prédites pour ${period}.`;
+}
 
 /** Pourquoi la méthode propose cet auteur. */
 export function explainPrediction(profile: Profile, prediction: PredictionDetails): string[] {
@@ -56,8 +65,11 @@ export function missedMention(
   if (status === 'newcomer') return 'nouvel auteur, impossible à prédire';
   if (rank === null) return usesNeighborhood ? 'aucun voisin commun' : 'score nul';
   if ((tiedCount ?? 1) === 1) return formatRank(rank);
-  // À égalité avec des prédictions affichées, mais non retenue par le tirage au sort.
-  return rank <= predictionCount ? `${formatRank(rank)} à égalité, non tiré au sort` : `${formatRank(rank)} à égalité`;
+  // Même score que des prédictions affichées, mais il n'y avait que 10 places.
+  if (rank <= predictionCount) {
+    return `À égalité avec la ${rank === 1 ? '1re' : formatRank(rank)}, écartée par tirage au sort`;
+  }
+  return `${formatRank(rank)} à égalité`;
 }
 
 /** « 4, 8 et 15 » */
@@ -74,7 +86,14 @@ function commonGround(profile: Profile, { commonNeighbors }: Pick<PredictionDeta
   return `${total}, dont ${formatInteger(hidden)} hors de l'écran.`;
 }
 
-function methodDetail(profile: Profile, { commonNeighbors, degree }: PredictionDetails): string | null {
+/** Le voisin commun qui pèse le plus lourd, pour les méthodes qui les distinguent. */
+export function citedNeighbor(profile: Profile, { commonNeighbors }: PredictionDetails): CommonNeighbor | null {
+  if (profile.method !== 'aa' && profile.method !== 'ra') return null;
+  return [...commonNeighbors].sort((a, b) => a.degree - b.degree || a.id - b.id)[0] ?? null;
+}
+
+function methodDetail(profile: Profile, prediction: PredictionDetails): string | null {
+  const { commonNeighbors, degree } = prediction;
   const { total } = profile.collaborators;
   if (profile.method === 'jaccard') {
     return `À eux deux, ils en ont ${formatInteger(total + degree - commonNeighbors.length)}.`;
@@ -82,11 +101,11 @@ function methodDetail(profile: Profile, { commonNeighbors, degree }: PredictionD
   if (profile.method === 'pa') {
     return `${count(total, 'collaborateur')} d'un côté, ${formatInteger(degree)} de l'autre : cette méthode ne regarde que cela.`;
   }
-  if ((profile.method === 'aa' || profile.method === 'ra') && commonNeighbors.length > 0) {
-    const [strongest] = [...commonNeighbors].sort((a, b) => a.degree - b.degree || a.id - b.id);
-    return commonNeighbors.length === 1
-      ? `C'est ${strongest.id}, avec ${count(strongest.degree, 'collaborateur')}.`
-      : `Le plus sélectif est ${strongest.id}, avec ${count(strongest.degree, 'collaborateur')}.`;
-  }
-  return null;
+  const cited = citedNeighbor(profile, prediction);
+  if (!cited) return null;
+  const isShown = profile.collaborators.shown.some(({ id }) => id === cited.id);
+  const size = count(cited.degree, 'collaborateur');
+  return commonNeighbors.length === 1
+    ? `C'est ${cited.id}, avec ${size}.`
+    : `Le plus sélectif est ${cited.id}, avec ${size}${isShown ? '' : ", mais il est hors de l'écran"}.`;
 }

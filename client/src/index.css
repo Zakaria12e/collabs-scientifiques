@@ -17,8 +17,9 @@
   --font-sans: 'Geist Variable', sans-serif;
 
   --text-*: initial;
-  --text-note: 13px;
-  --text-note--line-height: 18px;
+  /* La plus petite taille : au-dessous, on ne lit plus rien au vidéoprojecteur. */
+  --text-note: 14px;
+  --text-note--line-height: 20px;
   --text-body: 16px;
   --text-body--line-height: 24px;
   --text-title: 28px;
@@ -65,6 +66,15 @@
  * Il est transparent : c'est la frise dessinée dessous qui montre l'année choisie.
  */
 @layer components {
+  /* Allumer et éteindre pendant un survol. Le reste du mouvement vient de la scène. */
+  .fading {
+    transition: opacity 200ms;
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+
   .timeline-cursor {
     margin: 0;
     appearance: none;
