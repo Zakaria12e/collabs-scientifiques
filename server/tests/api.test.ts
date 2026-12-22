@@ -3,6 +3,7 @@ import { futureCollaborations } from '../src/evaluation/future.ts';
 import { loadHistory } from '../src/graph/history.ts';
 import { rememberEigenvalue } from '../src/graph/spectral.ts';
 import { predictors } from '../src/predictors/index.ts';
+import { drawPool } from '../src/researchers/picks.ts';
 import { countCorrect } from '../src/researchers/reveal.ts';
 import type { Profile, Reveal } from '../src/apiTypes.ts';
 import { contrastingAuthors } from './falsify.ts';
@@ -149,15 +150,46 @@ describe('erreurs', () => {
 });
 
 describe('GET /api/researchers/pick', () => {
-  it('tire au hasard un auteur ayant 8 à 30 collaborateurs en année T', async () => {
+  it('tire parmi ceux qui ont 8 à 30 collaborateurs et une nouvelle collaboration possible à prédire', async () => {
+    const early = history.graphAtYear(2008);
     const ids = new Set<number>();
     for (let i = 0; i < 20; i++) {
       const { body } = await request('/api/researchers/pick?mode=random&year=2008');
       ids.add(body.id);
-      const degree = history.graphAtYear(2008).degree(body.id);
+      const degree = early.degree(body.id);
       expect(degree >= 8 && degree <= 30).toBe(true);
+      const { collaborations } = await revealOf(body.id, 'cn', 2008);
+      expect(collaborations.some(({ status }) => status !== 'newcomer')).toBe(true);
     }
     expect(ids.size).toBeGreaterThan(15);
+  });
+
+  it('n’oublie personne et n’ajoute personne', () => {
+    const { authors, readableCount } = drawPool(history, 2008);
+    const early = history.graphAtYear(2008);
+    const readable = [...Array(early.vertexCount).keys()].filter((u) => early.degree(u) >= 8 && early.degree(u) <= 30);
+    expect(readable).toHaveLength(readableCount);
+    // Recalculé ligne par ligne, sans passer par le code de l'évaluation.
+    const expected = readable.filter((u) =>
+      history
+        .collaborationsBetween(u, 2009, 2010)
+        .some(({ author }) => early.isPresent(author) && !early.hasEdge(u, author)),
+    );
+    expect(authors).toEqual(expected);
+  });
+
+  it('n’influence pas les prédictions : tiré au hasard ou cherché par numéro, même réponse', { timeout: 60_000 }, async () => {
+    // Un second serveur, où personne n'a jamais été tiré au hasard.
+    const untouched = await startServer(history);
+    for (let i = 0; i < 3; i++) {
+      const { body: pick } = await request('/api/researchers/pick?mode=random&year=2017');
+      for (const { id: method } of predictors) {
+        const path = `/api/researchers/${pick.id}?year=2017&method=${method}`;
+        const [drawn, searched] = await Promise.all([request(path), untouched.request(path)]);
+        expect(drawn.status).toBe(200);
+        expect(drawn.text).toBe(searched.text);
+      }
+    }
   });
 
   it('ne propose jamais un cas réussi de plus de 60 collaborateurs', async () => {

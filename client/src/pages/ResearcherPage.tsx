@@ -32,6 +32,12 @@ import { usePlayer } from '@/researcher/usePlayer';
 /** À partir de cette largeur, les textes se placent à côté du graphe, et non au-dessus. */
 const WIDE_GRAPH = 700;
 
+/** Comment ce chercheur a été choisi. Absent après une recherche ou un clic : rien n'est compté. */
+export interface Choice {
+  source: TrialSource;
+  year: number;
+}
+
 const keyOf = ({ id, year, method }: View) => `${id}/${year}/${method}`;
 
 export function ResearcherPage() {
@@ -39,8 +45,7 @@ export function ResearcherPage() {
   const [search] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  // Comment ce chercheur a été choisi. Absent après une recherche ou un clic : rien n'est compté.
-  const source = (useLocation().state as { source?: TrialSource } | null)?.source ?? null;
+  const choice = (useLocation().state as { choice?: Choice } | null)?.choice ?? null;
 
   const requested = search.get('methode');
   const view: View = {
@@ -48,10 +53,13 @@ export function ResearcherPage() {
     year: Number(search.get('annee') ?? LAST_YEAR),
     method: isMethodId(requested) ? requested : DEFAULT_METHOD,
   };
+  // Un choix ne vaut que pour l'année où il a été fait : ce qui « a eu lieu ensuite » dépend de T.
+  const source = choice?.year === view.year ? choice.source : null;
   const goTo = (next: Partial<View> & { source?: TrialSource | null }) => {
     const { id, year, method } = { ...view, ...next };
+    const nextChoice = next.source === undefined ? choice : next.source && { source: next.source, year };
     void navigate(`/chercheur/${encodeURIComponent(id)}?annee=${year}&methode=${method}`, {
-      state: { source: next.source === undefined ? source : next.source },
+      state: { choice: nextChoice },
     });
   };
   const select = (id: number) => {
@@ -148,7 +156,13 @@ export function ResearcherPage() {
               {count(profile.collaborators.total, 'collaborateur')} fin {profile.year}
               {profile.collaborators.hidden > 0 &&
                 `, dont les ${profile.collaborators.shown.length} plus fréquents à l'écran`}
-              .{source === 'success' && <p>Choisi parmi les cas réussis.</p>}
+              .
+              {source === 'success' && <p>Choisi parmi les cas réussis.</p>}
+              {source === 'random' && (
+                <p className="text-note">
+                  Tiré au hasard parmi les chercheurs qui ont eu au moins une nouvelle collaboration ensuite.
+                </p>
+              )}
             </div>
           )}
           {/* Une place fixe : le survol ne déplace rien. */}

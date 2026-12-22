@@ -22,7 +22,7 @@ export function researcherRoutes(history: CollaborationHistory, storage: Storage
     const year = readYear(request.query.year);
     const predictor = readMethod(request.query.method);
     if (mode === 'random') {
-      response.json({ id: pickRandom(history.graphAtYear(year)), mode, year });
+      response.json({ id: pickRandom(history, year), mode, year });
       return;
     }
 

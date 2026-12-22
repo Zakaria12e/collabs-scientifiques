@@ -2,6 +2,7 @@ import { futureCollaborations, HORIZON } from '../evaluation/future.ts';
 import { loadHistory } from '../graph/history.ts';
 import { largestEigenvalue } from '../graph/spectral.ts';
 import { graphStatistics } from '../graph/statistics.ts';
+import { drawPool } from '../researchers/picks.ts';
 
 /**
  * Affiche les mesures du graphe à l'année T, toutes calculées à partir du fichier.
@@ -35,6 +36,7 @@ const rows: [string, string][] = [
   ['Plus grande valeur propre λ₁', decimal.format(largestEigenvalue(graph))],
 ];
 if (activePairCount > 0) {
+  const { readableCount, authors } = drawPool(history, year);
   rows.push(
     [`Paires actives en ${year + 1}-${year + HORIZON}`, integer.format(activePairCount)],
     [
@@ -44,6 +46,11 @@ if (activePairCount > 0) {
     [
       `Nouvelles avec un voisin commun en ${year}`,
       percent.format(withCommonNeighbor.length / newPairs.length),
+    ],
+    ['Chercheurs ayant 8 à 30 collaborateurs', integer.format(readableCount)],
+    [
+      'Écartés du tirage, sans nouvelle collaboration',
+      `${integer.format(readableCount - authors.length)} (${percent.format(1 - authors.length / readableCount)})`,
     ],
   );
 }
