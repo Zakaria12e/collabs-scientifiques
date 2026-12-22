@@ -4,3 +4,5 @@ dist/
 .env
 .env.*
 !.env.example
+# Seule la version compressée est versionnée
+server/data/*.csv

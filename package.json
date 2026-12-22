@@ -2,7 +2,7 @@
   "name": "collabs-scientifiques",
   "version": "0.1.0",
   "private": true,
-  "description": "Prédire des collaborations scientifiques : prédiction de liens sur le graphe ca-GrQc",
+  "description": "Prédire des collaborations scientifiques : prédiction de liens dans le temps sur le graphe ogbl-collab",
   "type": "module",
   "engines": {
     "node": ">=22"
