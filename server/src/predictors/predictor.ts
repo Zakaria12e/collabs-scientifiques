@@ -9,7 +9,7 @@ export interface Predictor {
   /** Nom affiché. */
   readonly name: string;
   /** Notion de théorie des graphes sur laquelle repose la méthode. */
-  readonly notion: 'Voisinage' | 'Degrés' | 'Chemins' | 'Marche aléatoire';
+  readonly notion: 'Voisinage' | 'Degrés' | 'Marches' | 'Marche aléatoire';
   /**
    * Scores s(u, v) de u vers tous les auteurs v.
    *

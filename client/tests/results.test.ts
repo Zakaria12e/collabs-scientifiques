@@ -90,6 +90,8 @@ describe('découvertes', () => {
     expect(texts[0].ids).toEqual(['aa', 'katz', 'ra', 'cn']);
     expect(texts[1].ids).toEqual(['pa']);
     expect(texts[2].figure).toMatch(/^70\s%$/);
+    expect(texts[2].unit).toMatch(/^en moyenne, 70\s% en 2017$/);
+    expect(texts[3].sentence).toContain('marches');
     expect(texts[2].ids).toEqual(['cn', 'jaccard', 'aa', 'ra']);
     expect(texts[3].ids).toEqual(['katz']);
   });

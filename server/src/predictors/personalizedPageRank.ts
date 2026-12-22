@@ -3,19 +3,32 @@ import { keepCandidates } from './candidates.ts';
 import type { Predictor } from './predictor.ts';
 
 /** Probabilité de revenir au départ à chaque pas. */
-const RETURN_PROBABILITY = 0.15;
+export const RETURN_PROBABILITY = 0.15;
 const CONTINUE_PROBABILITY = 1 - RETURN_PROBABILITY;
-const ITERATIONS = 25;
+export const ITERATIONS = 25;
+
+/**
+ * Un pas du marcheur parti de u : lit `probability`, écrit dans `next`.
+ *
+ * Il revient en u avec la probabilité 0,15. Sinon, il passe sur un voisin
+ * choisi au hasard : chaque sommet partage 0,85 de sa valeur entre ses voisins.
+ */
+export function stepWalker(graph: Graph, u: number, probability: Float64Array, next: Float64Array): void {
+  const { offsets, targets } = graph;
+  next.fill(0);
+  next[u] = RETURN_PROBABILITY;
+  for (let w = 0; w < probability.length; w++) {
+    if (probability[w] === 0) continue;
+    const share = (CONTINUE_PROBABILITY * probability[w]) / graph.degree(w);
+    for (let i = offsets[w]; i < offsets[w + 1]; i++) next[targets[i]] += share;
+  }
+}
 
 /**
  * πᵤ : la probabilité de présence, sur chaque auteur, d'un marcheur parti de u,
  * après 25 itérations de puissance.
- *
- * À chaque pas, le marcheur revient en u avec la probabilité 0,15. Sinon, il
- * passe sur un voisin choisi au hasard.
  */
 export function randomWalkFrom(graph: Graph, u: number): Float64Array {
-  const { offsets, targets } = graph;
   let probability = new Float64Array(graph.vertexCount);
   let next = new Float64Array(graph.vertexCount);
   probability[u] = 1;
@@ -23,13 +36,7 @@ export function randomWalkFrom(graph: Graph, u: number): Float64Array {
   if (!graph.isPresent(u)) return probability;
 
   for (let iteration = 0; iteration < ITERATIONS; iteration++) {
-    next.fill(0);
-    next[u] = RETURN_PROBABILITY;
-    for (let w = 0; w < probability.length; w++) {
-      if (probability[w] === 0) continue;
-      const share = (CONTINUE_PROBABILITY * probability[w]) / graph.degree(w);
-      for (let i = offsets[w]; i < offsets[w + 1]; i++) next[targets[i]] += share;
-    }
+    stepWalker(graph, u, probability, next);
     // Les deux tableaux échangent leurs rôles, ce qui évite d'en créer un par tour.
     [probability, next] = [next, probability];
   }

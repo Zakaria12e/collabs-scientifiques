@@ -23,6 +23,7 @@ export function describeDiscoveries({ discoveries, methods: named }: EvaluationR
   const neighborhood = methods.filter(({ usesNeighborhood }) => usesNeighborhood).map(({ id }) => id);
   const { hardToPredict, misleadingAuc, noCommonNeighbor, bestCompromise }: Discoveries = discoveries;
   const share = noCommonNeighbor.reduce((sum, epoch) => sum + epoch.share, 0) / noCommonNeighbor.length;
+  const latest = noCommonNeighbor[noCommonNeighbor.length - 1];
 
   const texts: (DiscoveryText | null)[] = [
     {
@@ -43,15 +44,16 @@ export function describeDiscoveries({ discoveries, methods: named }: EvaluationR
     {
       key: 'distant',
       figure: formatShare(share),
-      unit: 'des nouvelles collaborations',
-      sentence: "n'ont aucun voisin commun. Les quatre méthodes de voisinage ne peuvent pas les voir.",
+      unit: `en moyenne, ${formatShare(latest.share)} en ${latest.year}`,
+      sentence:
+        "des nouvelles collaborations n'ont aucun voisin commun : les quatre méthodes de voisinage ne peuvent pas les voir.",
       ids: neighborhood,
     },
     bestCompromise && {
       key: 'compromise',
       figure: bestCompromise.auc,
       unit: 'AUC',
-      sentence: `${nameOf(bestCompromise.id)} est le meilleur compromis : cette AUC, et l'égalité en tête en succès@10.${bestCompromise.id === 'katz' ? ' Il compte aussi les chemins de plus de 2 liens.' : ''}`,
+      sentence: `${nameOf(bestCompromise.id)} est le meilleur compromis : cette AUC, et l'égalité en tête en succès@10.${bestCompromise.id === 'katz' ? ' Il compte aussi les marches de plus de 2 pas.' : ''}`,
       ids: [bestCompromise.id],
     },
   ];
