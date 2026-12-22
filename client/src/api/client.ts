@@ -1,4 +1,14 @@
-import type { ApiFailure, EvaluationResponse, MethodId, Pick, Profile, Reveal, TrialSource, TrialSummary } from './types';
+import type {
+  ApiFailure,
+  EvaluationResponse,
+  MethodId,
+  NetworkResponse,
+  Pick,
+  Profile,
+  Reveal,
+  TrialSource,
+  TrialSummary,
+} from './types';
 
 /** Un message du serveur, rédigé pour être affiché tel quel. */
 export class ApiError extends Error {
@@ -39,12 +49,18 @@ const viewQuery = ({ year, method }: Omit<View, 'id'>) => `year=${year}&method=$
 export const fetchProfile = (view: View) =>
   request<Profile>(`/researchers/${encodeURIComponent(view.id)}?${viewQuery(view)}`);
 
-/** L'avenir. À n'appeler qu'au moment où l'on appuie sur « Révéler la suite ». */
+/**
+ * L'avenir. L'écran Chercheur ne l'appelle qu'au moment où l'on appuie sur
+ * « Révéler la suite ». Le mode soutenance le charge d'avance, pour ne jamais
+ * faire attendre, mais ne le montre qu'à la révélation.
+ */
 export const fetchReveal = (view: View) =>
   request<Reveal>(`/researchers/${encodeURIComponent(view.id)}/reveal?${viewQuery(view)}`);
 
 export const pickResearcher = (mode: TrialSource, view: Omit<View, 'id'>) =>
   request<Pick>(`/researchers/pick?mode=${mode}&${viewQuery(view)}`);
+
+export const fetchNetwork = (year: number) => request<NetworkResponse>(`/network?year=${year}`);
 
 export const fetchEvaluation = () => request<EvaluationResponse>('/evaluation');
 

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import type { NetworkResponse } from '../apiTypes.ts';
 import type { CollaborationHistory } from '../graph/history.ts';
 import { largestEigenvalue } from '../graph/spectral.ts';
 import { graphStatistics, type GraphStatistics } from '../graph/statistics.ts';
@@ -17,6 +18,6 @@ export function networkRoutes(history: CollaborationHistory): Router {
       timeline: { firstYear: FIRST_YEAR, lastYear: LAST_YEAR },
       ...statistics.get(year)!,
       largestEigenvalue: largestEigenvalue(graph),
-    });
+    } satisfies NetworkResponse);
   });
 }
