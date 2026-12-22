@@ -6,11 +6,14 @@ import { Painter } from './painter';
 import type { Scene, Tone } from './scene';
 import type { Player } from './usePlayer';
 
+/** Ce qu'il faut allumer, que ce soit pour un survol ou pour une étape de la soutenance. */
+export type Lighting = Omit<Highlight, 'target'>;
+
 interface NetworkGraphProps {
   researcherId: number;
   player: Player;
   size: Size;
-  highlight: Highlight | null;
+  highlight: Lighting | null;
   onTarget: (target: Target | null) => void;
   onSelect: (id: number) => void;
 }
@@ -40,14 +43,14 @@ export function NetworkGraph({ researcherId, player, size, highlight, onTarget, 
   const last = plan.scenes[plan.scenes.length - 1];
   // Plus il y a de liens entre collaborateurs, plus chacun doit être discret.
   const edgeOpacity = Math.max(0.12, Math.min(0.3, 6 / Math.max(1, last.edges.size) ** 0.75));
-  const brightId = highlight?.target.id ?? null;
+  const lit = highlight?.lit ?? null;
 
   useLayoutEffect(() => {
     const painter = new Painter(svgRef.current!);
-    const paint = () => painter.paint(plan.sceneAt(time.get()), edgeOpacity, brightId);
+    const paint = () => painter.paint(plan.sceneAt(time.get()), edgeOpacity, lit);
     paint();
     return time.on('change', paint);
-  }, [plan, time, edgeOpacity, brightId]);
+  }, [plan, time, edgeOpacity, lit]);
 
   /** Éteint ce que le survol ne concerne pas. Ce réglage s'ajoute à ceux de la scène. */
   const dimmed = (id: number) => ({ opacity: !highlight || highlight.lit.has(id) ? 1 : DIMMED });

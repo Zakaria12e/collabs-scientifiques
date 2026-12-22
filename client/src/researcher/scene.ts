@@ -153,12 +153,7 @@ export function mixScenes(from: Scene, to: Scene, progress: number): Scene {
   }
   return {
     center: { x: mix(from.center.x, to.center.x, progress), y: mix(from.center.y, to.center.y, progress) },
-    rings: {
-      first: mix(from.rings.first, to.rings.first, progress),
-      second: mix(from.rings.second, to.rings.second, progress),
-      third: mix(from.rings.third, to.rings.third, progress),
-      thirdPresence: mix(from.rings.thirdPresence, to.rings.thirdPresence, progress),
-    },
+    rings: mixRings(from.rings, to.rings, progress),
     actors,
     edges,
     timeline: {
@@ -168,6 +163,13 @@ export function mixScenes(from: Scene, to: Scene, progress: number): Scene {
     },
   };
 }
+
+export const mixRings = (from: Scene['rings'], to: Scene['rings'], progress: number): Scene['rings'] => ({
+  first: mix(from.first, to.first, progress),
+  second: mix(from.second, to.second, progress),
+  third: mix(from.third, to.third, progress),
+  thirdPresence: mix(from.thirdPresence, to.thirdPresence, progress),
+});
 
 function mixActors(from: Actor | undefined, to: Actor | undefined, progress: number): Actor {
   if (!from || !to) {

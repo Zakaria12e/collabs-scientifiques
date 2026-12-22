@@ -40,8 +40,6 @@ export function usePlayer(
   const time = useMotionValue(0);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [progress, setProgress] = useState<RevealProgress>({ confirmedUntil: -Infinity, isComplete: false });
   const current = useRef<{ plan: Plan; profile: Profile; reveal: Reveal | null; size: Size } | null>(null);
 
   useLayoutEffect(() => {
@@ -67,6 +65,14 @@ export function usePlayer(
     setPlan(next);
     setLayout(after ?? before);
   }, [profile, reveal, size, corner, isInstant, time]);
+
+  return { player: usePlayback(plan, time), layout };
+}
+
+/** Joue un plan sur l'horloge donnée, du début à la fin. */
+export function usePlayback(plan: Plan | null, time: MotionValue<number>): Player | null {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [progress, setProgress] = useState<RevealProgress>({ confirmedUntil: -Infinity, isComplete: false });
 
   useLayoutEffect(() => {
     if (!plan) return;
@@ -102,5 +108,5 @@ export function usePlayer(
     setIsPlaying(false);
   }, [plan, time]);
 
-  return { player: plan && { plan, time, isPlaying, progress, finish }, layout };
+  return plan && { plan, time, isPlaying, progress, finish };
 }
