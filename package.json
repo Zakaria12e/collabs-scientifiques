@@ -11,6 +11,8 @@
     "server"
   ],
   "scripts": {
+    "precompute": "npm run precompute --workspace server",
+    "report": "npm run report --workspace server",
     "stats": "npm run stats --workspace server",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"

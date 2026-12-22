@@ -6,3 +6,5 @@ dist/
 !.env.example
 # Seule la version compressée est versionnée
 server/data/*.csv
+# Produit par npm run precompute
+server/results/
