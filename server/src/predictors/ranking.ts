@@ -1,3 +1,5 @@
+import { NOT_A_CANDIDATE } from './candidates.ts';
+
 /** Graine fixe du départage des ex æquo. */
 const TIE_SEED = 20171231;
 
@@ -26,6 +28,16 @@ export function tieBreaker(u: number, v: number): number {
   return hash >>> 0;
 }
 
+interface Ranked {
+  score: number;
+  tie: number;
+}
+
+/** L'ordre du classement : meilleur score d'abord, puis départage. */
+function isBefore(a: Ranked, b: Ranked): boolean {
+  return a.score > b.score || (a.score === b.score && a.tie > b.tie);
+}
+
 export interface Prediction {
   author: number;
   score: number;
@@ -38,24 +50,43 @@ export interface Prediction {
  * propose pas. Il peut donc y avoir moins de `count` prédictions.
  */
 export function topPredictions(scores: Float64Array, u: number, count: number): Prediction[] {
-  const best: { author: number; score: number; tie: number }[] = [];
+  const best: (Ranked & { author: number })[] = [];
   for (let v = 0; v < scores.length; v++) {
     const score = comparableScore(scores[v]);
     if (score <= 0) continue;
     if (best.length === count && score < best[count - 1].score) continue;
 
     // Insertion à sa place dans une liste courte, toujours triée.
-    const tie = tieBreaker(u, v);
+    const candidate = { author: v, score, tie: tieBreaker(u, v) };
     let place = best.length;
-    while (
-      place > 0 &&
-      (best[place - 1].score < score || (best[place - 1].score === score && best[place - 1].tie < tie))
-    ) {
-      place--;
-    }
+    while (place > 0 && isBefore(candidate, best[place - 1])) place--;
     if (place === count) continue;
-    best.splice(place, 0, { author: v, score, tie });
+    best.splice(place, 0, candidate);
     if (best.length > count) best.pop();
   }
   return best.map(({ author }) => ({ author, score: scores[author] }));
+}
+
+/**
+ * Le rang de v parmi les candidats de u, à partir de 1, dans le même ordre que
+ * `topPredictions`. Il vaut `null` si v n'est pas un candidat ou si son score
+ * est nul : la méthode n'a alors aucune raison de le proposer.
+ */
+export function rankOf(scores: Float64Array, u: number, v: number): number | null {
+  const target = { score: comparableScore(scores[v]), tie: tieBreaker(u, v) };
+  if (target.score <= 0) return null;
+  let rank = 1;
+  for (let w = 0; w < scores.length; w++) {
+    const score = comparableScore(scores[w]);
+    if (score < target.score || w === v) continue;
+    if (isBefore({ score, tie: tieBreaker(u, w) }, target)) rank++;
+  }
+  return rank;
+}
+
+/** Nombre d'auteurs qu'on peut proposer. */
+export function candidateCount(scores: Float64Array): number {
+  let count = 0;
+  for (const score of scores) if (score !== NOT_A_CANDIDATE) count++;
+  return count;
 }
