@@ -1,14 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { fetchEvaluation } from '@/api/client';
-import type { EvaluatedId, EvaluationResponse } from '@/api/types';
+import type { EvaluationResponse } from '@/api/types';
 import { Navigation } from '@/components/Navigation';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useSize } from '@/lib/useSize';
-import { hiddenTies, type Measure } from '@/results/arrange';
+import type { Measure } from '@/results/arrange';
 import { describeDiscoveries } from '@/results/discoveries';
 import { DiscoveryList } from '@/results/DiscoveryList';
 import { DotChart } from '@/results/DotChart';
+import { chartLegend } from '@/results/legend';
 import { ResultsTable } from '@/results/ResultsTable';
 
 const definitions: Record<Measure, string> = {
@@ -31,13 +33,12 @@ export function ResultsPage() {
 }
 
 function Results({ evaluation }: { evaluation: EvaluationResponse }) {
-  const [measure, setMeasure] = useState<Measure>('success');
+  const [search, setSearch] = useSearchParams();
+  const measure: Measure = search.get('mesure') === 'auc' ? 'auc' : 'success';
   const [selected, setSelected] = useState<string | null>(null);
   const [chartRef, size] = useSize();
   const discoveries = useMemo(() => describeDiscoveries(evaluation), [evaluation]);
   const highlighted = discoveries.find(({ key }) => key === selected)?.ids ?? null;
-  const nameOf = (id: EvaluatedId) => evaluation.methods.find((method) => method.id === id)!.name;
-  const ties = hiddenTies(evaluation.average, measure);
 
   return (
     <>
@@ -51,7 +52,7 @@ function Results({ evaluation }: { evaluation: EvaluationResponse }) {
               type="single"
               aria-label="Mesure affichée"
               value={measure}
-              onValueChange={(value) => value && setMeasure(value as Measure)}
+              onValueChange={(value) => value && setSearch(value === 'auc' ? { mesure: 'auc' } : {}, { replace: true, flushSync: true })}
             >
               <ToggleGroupItem value="success">Succès@10</ToggleGroupItem>
               <ToggleGroupItem value="auc">AUC</ToggleGroupItem>
@@ -60,12 +61,7 @@ function Results({ evaluation }: { evaluation: EvaluationResponse }) {
               {definitions[measure]}
             </p>
           </div>
-          <p className="mt-4 text-note text-muted">
-            Gros point : moyenne des {evaluation.epochs.length} époques, avec sa marge d'erreur à 95 %. Petits points :
-            une époque chacun.
-            {ties.length > 0 &&
-              ` Non départagées non plus : ${ties.map(([a, b]) => `${nameOf(a)} et ${nameOf(b)}`).join(' ; ')}.`}
-          </p>
+          <p className="mt-4 text-note text-muted">{chartLegend(evaluation, measure)}</p>
           <div className="mt-3 overflow-x-auto max-wide:h-[520px] wide:min-h-0 wide:flex-1">
             <div ref={chartRef} className="h-full min-w-[760px]">
               {size && <DotChart evaluation={evaluation} measure={measure} size={size} highlighted={highlighted} />}

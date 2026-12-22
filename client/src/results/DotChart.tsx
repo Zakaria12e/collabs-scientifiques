@@ -10,6 +10,8 @@ interface DotChartProps {
   size: { width: number; height: number };
   /** Les lignes à mettre en évidence, ou `null` pour toutes. */
   highlighted: readonly EvaluatedId[] | null;
+  /** Opacité des autres lignes. Un vidéoprojecteur en demande davantage qu'un écran. */
+  dimmed?: number;
 }
 
 const TOP = 34;
@@ -30,7 +32,7 @@ interface Hover {
  * juste en dessous. Seulement du blanc et des gris : ici, les couleurs de
  * l'écran Chercheur n'auraient aucun sens.
  */
-export function DotChart({ evaluation, measure, size, highlighted }: DotChartProps) {
+export function DotChart({ evaluation, measure, size, highlighted, dimmed = 0.22 }: DotChartProps) {
   const { epochs, average, methods } = evaluation;
   const glide = useReducedMotion() ? { duration: 0 } : GLIDE;
   const [hover, setHover] = useState<Hover | null>(null);
@@ -140,7 +142,7 @@ export function DotChart({ evaluation, measure, size, highlighted }: DotChartPro
               role="img"
               aria-label={`${nameOf(id)} : ${formatEstimate(mean)} en moyenne. ${values.map((value, i) => `${epochs[i].year} : ${formatEstimate(value)}`).join('. ')}.`}
               className="fading"
-              style={{ opacity: isDimmed ? 0.22 : 1 }}
+              style={{ opacity: isDimmed ? dimmed : 1 }}
               onPointerMove={(event) => setHover({ id, epoch: nearestEpoch(event, values.map(({ value }) => x(value))) })}
               onFocus={() => setHover({ id, epoch: 0 })}
               onBlur={() => setHover(null)}

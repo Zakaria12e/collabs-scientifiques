@@ -12,7 +12,11 @@ export interface DiscoveryText {
 }
 
 /** « Attachement préférentiel » devient « l'attachement préférentiel » ; Katz reste Katz. */
-const inSentence = (name: string) => (name.startsWith('A') ? `l'${name[0].toLowerCase()}${name.slice(1)}` : name);
+export const inSentence = (name: string) => (name.startsWith('A') ? `l'${name[0].toLowerCase()}${name.slice(1)}` : name);
+
+/** Part moyenne des nouvelles collaborations sans voisin commun. */
+export const meanShare = ({ noCommonNeighbor }: Discoveries) =>
+  noCommonNeighbor.reduce((sum, { share }) => sum + share, 0) / noCommonNeighbor.length;
 
 /**
  * Met les découvertes en mots. Les chiffres viennent du serveur, et une
@@ -22,7 +26,6 @@ export function describeDiscoveries({ discoveries, methods: named }: EvaluationR
   const nameOf = (id: EvaluatedId) => named.find((method) => method.id === id)!.name;
   const neighborhood = methods.filter(({ usesNeighborhood }) => usesNeighborhood).map(({ id }) => id);
   const { hardToPredict, misleadingAuc, noCommonNeighbor, bestCompromise }: Discoveries = discoveries;
-  const share = noCommonNeighbor.reduce((sum, epoch) => sum + epoch.share, 0) / noCommonNeighbor.length;
   const latest = noCommonNeighbor[noCommonNeighbor.length - 1];
 
   const texts: (DiscoveryText | null)[] = [
@@ -43,7 +46,7 @@ export function describeDiscoveries({ discoveries, methods: named }: EvaluationR
     },
     {
       key: 'distant',
-      figure: formatShare(share),
+      figure: formatShare(meanShare(discoveries)),
       unit: `en moyenne, ${formatShare(latest.share)} en ${latest.year}`,
       sentence:
         "des nouvelles collaborations n'ont aucun voisin commun : les quatre méthodes de voisinage ne peuvent pas les voir.",
