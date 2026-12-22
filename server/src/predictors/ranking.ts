@@ -67,21 +67,31 @@ export function topPredictions(scores: Float64Array, u: number, count: number): 
   return best.map(({ author }) => ({ author, score: scores[author] }));
 }
 
+export interface Placement {
+  /** 1 + le nombre de candidats de meilleur score. */
+  rank: number;
+  /** Nombre de candidats qui ont ce score, celui-ci compris. */
+  tiedCount: number;
+}
+
 /**
- * Le rang de v parmi les candidats de u, à partir de 1, dans le même ordre que
- * `topPredictions`. Il vaut `null` si v n'est pas un candidat ou si son score
- * est nul : la méthode n'a alors aucune raison de le proposer.
+ * La place de v parmi tous les candidats de u. Les ex æquo partagent le même
+ * rang : le départage choisit qui est affiché, il ne rend personne meilleur.
+ *
+ * Elle vaut `null` si v n'est pas un candidat ou si son score est nul : la
+ * méthode n'a alors aucune raison de le proposer.
  */
-export function rankOf(scores: Float64Array, u: number, v: number): number | null {
-  const target = { score: comparableScore(scores[v]), tie: tieBreaker(u, v) };
-  if (target.score <= 0) return null;
-  let rank = 1;
+export function placementOf(scores: Float64Array, v: number): Placement | null {
+  const target = comparableScore(scores[v]);
+  if (target <= 0) return null;
+  let better = 0;
+  let tiedCount = 0;
   for (let w = 0; w < scores.length; w++) {
     const score = comparableScore(scores[w]);
-    if (score < target.score || w === v) continue;
-    if (isBefore({ score, tie: tieBreaker(u, w) }, target)) rank++;
+    if (score > target) better++;
+    else if (score === target) tiedCount++;
   }
-  return rank;
+  return { rank: better + 1, tiedCount };
 }
 
 /** Nombre d'auteurs qu'on peut proposer. */

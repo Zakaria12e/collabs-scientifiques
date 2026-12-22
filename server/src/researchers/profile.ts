@@ -1,44 +1,12 @@
+import type { Collaborator, PredictionDetails, Profile } from '../apiTypes.ts';
 import type { Past } from '../graph/history.ts';
 import { shortestPaths } from '../graph/paths.ts';
-import type { MethodId, Predictor } from '../predictors/index.ts';
-import { candidateCount, topPredictions } from '../predictors/ranking.ts';
+import type { Predictor } from '../predictors/index.ts';
+import { candidateCount, placementOf, topPredictions } from '../predictors/ranking.ts';
 
 /** Au-delà, on n'affiche que les collaborateurs les plus fréquents. */
 export const MAX_SHOWN_COLLABORATORS = 60;
 export const PREDICTIONS_PER_RESEARCHER = 10;
-
-export interface Profile {
-  id: number;
-  year: number;
-  method: MethodId;
-  /** Année de sa première publication : le début de sa frise. */
-  firstYear: number;
-  collaborators: {
-    total: number;
-    hidden: number;
-    /** Les plus fréquents d'abord. */
-    shown: { id: number; articles: number; firstYear: number }[];
-  };
-  /** Liens entre les collaborateurs affichés. */
-  edges: { source: number; target: number; firstYear: number }[];
-  /** Nombre d'auteurs parmi lesquels la méthode choisit. */
-  candidateCount: number;
-  predictions: PredictionDetails[];
-  /** Nouveaux collaborateurs par année, de la première publication à T. */
-  history: { year: number; newCollaborators: number }[];
-}
-
-export interface PredictionDetails {
-  rank: number;
-  id: number;
-  score: number;
-  /** Avec leur nombre total de collaborateurs, qui sert à expliquer le score. */
-  commonNeighbors: { id: number; degree: number }[];
-  /** Distance dans le graphe, ou `null` s'il n'existe aucun chemin. */
-  distance: number | null;
-  /** Un plus court chemin, seulement s'il n'y a aucun voisin commun. */
-  path: number[] | null;
-}
 
 /**
  * La fiche d'un chercheur, vue de l'année T.
@@ -50,7 +18,7 @@ export function buildProfile(past: Past, u: number, predictor: Predictor): Profi
   const collaborations = past.collaborationsOf(u);
   const firstYear = collaborations[0].year;
 
-  const byAuthor = new Map<number, { id: number; articles: number; firstYear: number }>();
+  const byAuthor = new Map<number, Collaborator>();
   for (const { author, year: collaborationYear, articles } of collaborations) {
     const known = byAuthor.get(author);
     if (known) known.articles += articles;
@@ -85,10 +53,11 @@ export function buildProfile(past: Past, u: number, predictor: Predictor): Profi
 
 function describePredictions({ graph }: Past, u: number, scores: Float64Array): PredictionDetails[] {
   const predictions = topPredictions(scores, u, PREDICTIONS_PER_RESEARCHER).map(
-    ({ author, score }, i) => ({
-      rank: i + 1,
+    ({ author, score }) => ({
       id: author,
       score,
+      ...placementOf(scores, author)!,
+      degree: graph.degree(author),
       commonNeighbors: graph
         .commonNeighbors(u, author)
         .map((id) => ({ id, degree: graph.degree(id) })),

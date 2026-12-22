@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRandom } from '../src/evaluation/random.ts';
-import { candidateCount, rankOf, tieBreaker, topPredictions } from '../src/predictors/ranking.ts';
+import { candidateCount, placementOf, tieBreaker, topPredictions } from '../src/predictors/ranking.ts';
 
 describe('classement des candidats', () => {
   it('coïncide avec un tri complet', () => {
@@ -45,18 +45,26 @@ describe('classement des candidats', () => {
   });
 });
 
-describe('rang d’un candidat', () => {
+describe('place d’un candidat', () => {
   // Beaucoup d'ex æquo, des scores nuls et des auteurs écartés.
   const scores = Float64Array.from({ length: 300 }, (_, v) => (v % 7 === 0 ? -Infinity : v % 5));
 
-  it('est sa position dans le classement complet', () => {
+  it('donne le même rang aux ex æquo, et compte tous ceux qui ont ce score', () => {
     const ranking = topPredictions(scores, 8, scores.length);
-    ranking.forEach(({ author }, i) => expect(rankOf(scores, 8, author)).toBe(i + 1));
+    for (const { author, score } of ranking) {
+      const better = ranking.filter((other) => other.score > score).length;
+      const tiedCount = ranking.filter((other) => other.score === score).length;
+      expect(placementOf(scores, author)).toEqual({ rank: better + 1, tiedCount });
+    }
+  });
+
+  it('traite comme égaux deux scores séparés par le bruit de calcul', () => {
+    expect(placementOf(Float64Array.of(0.3, 0.1 + 0.2, 0.2), 0)).toEqual({ rank: 1, tiedCount: 2 });
   });
 
   it('n’existe pas pour un score nul ou un auteur écarté', () => {
-    expect(rankOf(scores, 8, 5)).toBeNull();
-    expect(rankOf(scores, 8, 7)).toBeNull();
+    expect(placementOf(scores, 5)).toBeNull();
+    expect(placementOf(scores, 7)).toBeNull();
   });
 
   it('se compte parmi les auteurs qu’on peut proposer', () => {

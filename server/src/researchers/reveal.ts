@@ -1,39 +1,9 @@
+import type { Reveal, RevealedCollaboration, RevealStatus } from '../apiTypes.ts';
 import { HORIZON } from '../evaluation/future.ts';
 import type { CollaborationHistory } from '../graph/history.ts';
-import type { MethodId, Predictor } from '../predictors/index.ts';
-import { candidateCount, rankOf, topPredictions } from '../predictors/ranking.ts';
+import type { Predictor } from '../predictors/index.ts';
+import { candidateCount, placementOf, topPredictions } from '../predictors/ranking.ts';
 import { PREDICTIONS_PER_RESEARCHER } from './profile.ts';
-
-/**
- * - `predicted` : elle faisait partie des 10 prédictions ;
- * - `missed` : la méthode l'avait classée, mais plus loin ;
- * - `unscored` : la méthode lui donnait un score nul, donc aucun rang ;
- * - `newcomer` : cet auteur n'avait encore rien publié en année T.
- */
-export type RevealStatus = 'predicted' | 'missed' | 'unscored' | 'newcomer';
-
-export interface Reveal {
-  id: number;
-  year: number;
-  method: MethodId;
-  /** Les années révélées, T+1 et T+2. */
-  revealedYears: number[];
-  candidateCount: number;
-  /** « 3 sur 10 » : prédictions justes, sur le nombre de prédictions faites. */
-  correct: number;
-  predictionCount: number;
-  /** Les vraies nouvelles collaborations, dans l'ordre où elles arrivent. */
-  collaborations: {
-    id: number;
-    /** Année du premier article ensemble. */
-    year: number;
-    articles: number;
-    status: RevealStatus;
-    rank: number | null;
-    /** Nombre de voisins communs en année T. */
-    commonNeighborCount: number;
-  }[];
-}
 
 /** Nombre de prédictions justes, sans le détail : plus rapide que `buildReveal`. */
 export function countCorrect(
@@ -75,13 +45,13 @@ export function buildReveal(
     else arrivals.set(collaboration.author, { ...collaboration });
   }
 
-  const collaborations = [...arrivals].map(([id, arrival]) => {
-    const rank = rankOf(scores, u, id);
+  const collaborations = [...arrivals].map(([id, arrival]): RevealedCollaboration => {
+    const placement = placementOf(scores, id);
     const status: RevealStatus = !graph.isPresent(id)
       ? 'newcomer'
       : predicted.has(id)
         ? 'predicted'
-        : rank === null
+        : placement === null
           ? 'unscored'
           : 'missed';
     return {
@@ -89,8 +59,9 @@ export function buildReveal(
       year: arrival.year,
       articles: arrival.articles,
       status,
-      rank,
-      commonNeighborCount: graph.commonNeighbors(u, id).length,
+      rank: placement?.rank ?? null,
+      tiedCount: placement?.tiedCount ?? null,
+      commonNeighbors: graph.commonNeighbors(u, id).map((w) => ({ id: w, degree: graph.degree(w) })),
     };
   });
   // Sans rang, une collaboration se place après toutes celles de la même année.
