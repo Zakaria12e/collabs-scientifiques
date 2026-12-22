@@ -3,20 +3,35 @@ import { evaluatedMethods } from '../evaluation/methods.ts';
 import { runTasks, WORKER_COUNT } from '../evaluation/pool.ts';
 import { EPOCHS, prepareEpoch } from '../evaluation/protocol.ts';
 import { formatReport } from '../evaluation/report.ts';
+import { findContenders, keepSuccesses } from '../evaluation/successCases.ts';
 import { shareGraph, type SharedGraph, type Task, type TaskResult } from '../evaluation/tasks.ts';
+import { loadEnvironment } from '../environment.ts';
 import { loadHistory } from '../graph/history.ts';
-import { writeResult } from '../results/files.ts';
+import { JsonStorage } from '../storage/jsonStorage.ts';
+import { openStorage, RESULTS_FOLDER, type ResultName, type StoredResults } from '../storage/index.ts';
+import { TIMELINE } from '../timeline.ts';
 
-/** Calcule et enregistre λ₁ pour chaque année de la frise, puis l'évaluation. */
+/**
+ * Calcule et enregistre, pour chaque année de la frise, λ₁ et la liste des cas
+ * réussis, puis l'évaluation des méthodes.
+ */
 
-/** Les années que la frise permet de choisir. */
-const TIMELINE = Array.from({ length: 2017 - 2005 + 1 }, (_, i) => 2005 + i);
 const AUTHORS_PER_TASK = 20;
 const PAIRS_PER_TASK = 40;
+const CONTENDERS_PER_TASK = 200;
 
 const start = performance.now();
 const elapsed = () => (performance.now() - start) / 1000;
 const log = (message: string) => console.log(`${elapsed().toFixed(0).padStart(4)} s  ${message}`);
+
+loadEnvironment();
+const storage = await openStorage();
+/** Les fichiers JSON sont toujours écrits : ils servent de secours si MongoDB ne répond plus. */
+const backup = new JsonStorage(RESULTS_FOLDER);
+async function save<K extends ResultName>(name: K, value: StoredResults[K]): Promise<void> {
+  await backup.writeResult(name, value);
+  if (storage.kind === 'mongodb') await storage.writeResult(name, value);
+}
 
 log('Lecture des collaborations');
 const history = loadHistory();
@@ -30,8 +45,31 @@ const eigenvalueResults = await runTasks(
 );
 const eigenvalues = Object.fromEntries(
   TIMELINE.map((year, i) => [year, eigenvalueResults[i][0][0][0]]),
-) as Record<number, number>;
-writeResult('eigenvalues', eigenvalues);
+);
+await save('eigenvalues', eigenvalues);
+
+log(`Cas réussis avec Adamic-Adar pour les ${TIMELINE.length} années`);
+const contendersByYear = TIMELINE.map((year) => findContenders(history, year));
+const successTasks = TIMELINE.map((year, y) =>
+  chunks(contendersByYear[y], CONTENDERS_PER_TASK).map(
+    (contenders): Task => ({
+      kind: 'predictions',
+      graph: graphs.get(year)!,
+      eigenvalue: eigenvalues[year],
+      authors: contenders.map(({ author }) => author),
+      methodIds: ['aa'],
+    }),
+  ),
+);
+const successResults = await runTasks(successTasks.flat());
+let successPosition = 0;
+const successCases = Object.fromEntries(
+  TIMELINE.map((year, y) => {
+    const parts = successResults.slice(successPosition, (successPosition += successTasks[y].length));
+    return [year, keepSuccesses(contendersByYear[y], parts.flatMap(([byAuthor]) => byAuthor))];
+  }),
+);
+await save('successCases', successCases);
 
 log(`Évaluation : T = ${EPOCHS.join(', ')}`);
 const epochs = EPOCHS.map((year) => prepareEpoch(history, year));
@@ -64,8 +102,9 @@ const results = epochs.map((epoch, e) => {
 });
 
 const evaluation = { epochs: results, average: averageEpochs(results), durationSeconds: elapsed() };
-writeResult('evaluation', evaluation);
-log('Résultats enregistrés dans server/results');
+await save('evaluation', evaluation);
+await storage.close();
+log(`Résultats enregistrés dans server/results${storage.kind === 'mongodb' ? ' et dans MongoDB' : ''}`);
 console.log(`\n${formatReport(evaluation)}`);
 
 function chunks<T>(items: readonly T[], size: number): T[][] {

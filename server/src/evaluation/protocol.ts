@@ -46,14 +46,8 @@ export function prepareEpoch(
 ): Epoch {
   const graph = history.graphAtYear(year);
   const { newPairs } = futureCollaborations(history, year);
-  // Un auteur encore absent en année T n'est pas un candidat : on ne peut pas le prédire.
-  const predictable = newPairs.filter(([u, v]) => graph.isPresent(u) && graph.isPresent(v));
-
-  const collaboratorsOf = new Map<number, Set<number>>();
-  for (const [u, v] of predictable) {
-    addTo(collaboratorsOf, u, v);
-    addTo(collaboratorsOf, v, u);
-  }
+  const predictable = predictablePairs(graph, newPairs);
+  const collaboratorsOf = groupByAuthor(predictable);
   const eligible = [...collaboratorsOf.keys()]
     .filter((u) => graph.degree(u) >= MIN_DEGREE)
     .sort((a, b) => a - b);
@@ -73,6 +67,21 @@ export function prepareEpoch(
       ([u, v]) => graph.commonNeighbors(u, v).length > 0,
     ).length,
   };
+}
+
+/** Un auteur encore absent en année T n'est pas un candidat : on ne peut pas le prédire. */
+export function predictablePairs(graph: Graph, newPairs: readonly Pair[]): Pair[] {
+  return newPairs.filter(([u, v]) => graph.isPresent(u) && graph.isPresent(v));
+}
+
+/** Pour chaque auteur, ceux avec qui il forme une paire. */
+export function groupByAuthor(pairs: readonly Pair[]): Map<number, Set<number>> {
+  const groups = new Map<number, Set<number>>();
+  for (const [u, v] of pairs) {
+    addTo(groups, u, v);
+    addTo(groups, v, u);
+  }
+  return groups;
 }
 
 /** Paires distinctes d'auteurs présents, reliées ni en année T, ni dans `newPairs`. */

@@ -2,7 +2,7 @@ import { Graph, type Pair } from '../graph/graph.ts';
 import { reorderDepthFirst } from '../graph/reorder.ts';
 import { largestEigenvalue, rememberEigenvalue } from '../graph/spectral.ts';
 import { topPredictions } from '../predictors/ranking.ts';
-import { evaluatedMethods, type EvaluatedMethod } from './methods.ts';
+import { evaluatedMethods, type EvaluatedId, type EvaluatedMethod } from './methods.ts';
 import { PREDICTION_COUNT } from './protocol.ts';
 
 /**
@@ -13,7 +13,14 @@ import { PREDICTION_COUNT } from './protocol.ts';
  */
 export type Task =
   | { kind: 'eigenvalue'; graph: SharedGraph }
-  | { kind: 'predictions'; graph: SharedGraph; eigenvalue: number; authors: number[] }
+  | {
+      kind: 'predictions';
+      graph: SharedGraph;
+      eigenvalue: number;
+      authors: number[];
+      /** Toutes les méthodes si ce champ est absent. */
+      methodIds?: EvaluatedId[];
+    }
   | { kind: 'pairScores'; graph: SharedGraph; eigenvalue: number; pairs: Pair[] };
 
 /** Un graphe renuméroté, dans une mémoire commune à tous les cœurs. */
@@ -52,7 +59,9 @@ export function runTask(task: Task): TaskResult {
 
   rememberEigenvalue(graph, task.eigenvalue);
   if (task.kind === 'predictions') {
-    return evaluatedMethods.map((method) =>
+    const { methodIds } = task;
+    const methods = evaluatedMethods.filter(({ id }) => !methodIds || methodIds.includes(id));
+    return methods.map((method) =>
       task.authors.map((u) =>
         topPredictions(scoresByAuthor(method, graph, positions, u), u, PREDICTION_COUNT).map(
           ({ author }) => author,
