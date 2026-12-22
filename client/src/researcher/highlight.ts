@@ -35,10 +35,6 @@ export function computeHighlight(profile: Profile, layout: Layout, target: Targe
   const placed: Shape[] = [
     { ...center, radius: CENTER_RADIUS },
     labelBox(centerLabel(center, profile.id)),
-    // Les prédictions confirmées gardent leur numéro, même éteintes.
-    ...layout.arrivals.flatMap(({ id, label, collaboration }) =>
-      label && collaboration.status === 'predicted' && id !== target.id ? [labelBox(label)] : [],
-    ),
   ];
   const labels: Label[] = [];
   /** Écrit un numéro à la première place libre. Sans place, on ne garde que ceux que cite la phrase. */

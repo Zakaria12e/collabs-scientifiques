@@ -126,8 +126,8 @@ export function NetworkGraph({ researcherId, player, size, highlight, onTarget, 
                   data-label={`${tone}-${id}`}
                   dominantBaseline="central"
                   className={`fading ${LABEL_CLASS[tone]}`}
-                  // Pendant un survol, les rangs s'effacent devant les numéros.
-                  style={tone === 'missed' && highlight ? { opacity: 0 } : dimmed(id)}
+                  // Pendant un survol, les textes du premier cercle laissent la place aux numéros des voisins.
+                  style={highlight && isInTheWay(tone, highlight.lit.has(id)) ? { opacity: 0 } : dimmed(id)}
                 >
                   {labels[tone]}
                 </text>
@@ -140,6 +140,9 @@ export function NetworkGraph({ researcherId, player, size, highlight, onTarget, 
     </svg>
   );
 }
+
+/** Un rang s'efface toujours devant un numéro. Une prédiction confirmée ne garde le sien que si elle est survolée. */
+const isInTheWay = (tone: Tone, isLit: boolean) => tone === 'missed' || (tone === 'confirmed' && !isLit);
 
 const LINK_CLASS: Record<Tone, string> = {
   known: 'stroke-ink',

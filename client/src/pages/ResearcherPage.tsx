@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   clearTrials,
@@ -138,6 +138,16 @@ export function ResearcherPage() {
     player.finish();
   };
 
+  // Sur un petit écran, une longue explication peut descendre jusqu'au bilan : il s'efface le temps du survol.
+  const explanationRef = useRef<HTMLDivElement>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const [explanation, summary] = [explanationRef.current, summaryRef.current];
+    if (!explanation || !summary) return;
+    const isCovered = explanation.getBoundingClientRect().bottom + 8 > summary.getBoundingClientRect().top;
+    summary.style.visibility = highlight && isCovered ? 'hidden' : 'visible';
+  });
+
   const usesNeighborhood = methods.find(({ id }) => id === view.method)!.usesNeighborhood;
   const failure = picking.error ?? error ?? revealing.error ?? resetting.error;
   const isReady = profile !== undefined && !error;
@@ -166,7 +176,7 @@ export function ResearcherPage() {
             </div>
           )}
           {/* Une place fixe : le survol ne déplace rien. */}
-          <div className="mt-5 wide:max-w-56 tall:max-w-80" aria-live="polite">
+          <div ref={explanationRef} className="mt-5 wide:max-w-56 tall:max-w-80" aria-live="polite">
             {failure ? (
               <p>{failure.message}</p>
             ) : highlight && profile ? (
@@ -176,8 +186,8 @@ export function ResearcherPage() {
             )}
           </div>
           {reveal && layout && progress.isComplete && (
-            <div className="mt-6 wide:absolute wide:bottom-7 wide:left-8 wide:mt-0">
-              <Summary reveal={reveal} hiddenCount={layout.hiddenArrivals} />
+            <div ref={summaryRef} className="mt-6 wide:absolute wide:bottom-7 wide:left-8 wide:mt-0">
+              <Summary reveal={reveal} hiddenCount={layout.hiddenArrivals} usesNeighborhood={usesNeighborhood} />
             </div>
           )}
         </div>
