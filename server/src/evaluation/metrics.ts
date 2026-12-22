@@ -1,14 +1,6 @@
+import type { Pair } from '../graph/graph.ts';
+import { comparableScore } from '../predictors/ranking.ts';
 import type { Random } from './random.ts';
-import type { Pair } from './split.ts';
-
-/**
- * Arrondit un score à environ 7 chiffres significatifs avant de le comparer.
- *
- * Deux paires de même score exact peuvent différer sur le dernier bit, car
- * leurs sommes n'ont pas été faites dans le même ordre. Sans arrondi, ce bruit
- * de calcul départagerait des ex æquo à la place du hasard.
- */
-export const comparableScore = Math.fround;
 
 /**
  * AUC : la probabilité qu'un lien caché ait un meilleur score qu'une paire
