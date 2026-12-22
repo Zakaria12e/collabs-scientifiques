@@ -8,6 +8,7 @@ export function trialModel(connection: Connection) {
       researcher: { type: Number, required: true },
       year: { type: Number, required: true },
       method: { type: String, required: true },
+      source: { type: String, required: true, enum: ['random', 'success'] },
       correct: { type: Number, required: true },
       predictionCount: { type: Number, required: true },
       createdAt: { type: String, required: true },

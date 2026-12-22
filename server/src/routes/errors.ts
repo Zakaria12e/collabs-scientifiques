@@ -14,7 +14,7 @@ export class ApiError extends Error {
 }
 
 export const unknownRoute: RequestHandler = (request) => {
-  throw new ApiError(404, 'unknown_route', `La route ${request.method} ${request.path} n'existe pas.`);
+  throw new ApiError(404, 'unknown_route', `La route ${request.method} ${request.originalUrl.split('?')[0]} n'existe pas.`);
 };
 
 export const handleError: ErrorRequestHandler = (error, _request, response, _next) => {

@@ -8,6 +8,7 @@ const trial = (researcher: number): Trial => ({
   researcher,
   year: 2017,
   method: 'aa',
+  source: 'random',
   correct: 3,
   predictionCount: 10,
   createdAt: '2026-12-22T10:00:00.000Z',

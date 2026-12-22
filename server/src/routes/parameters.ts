@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { TrialSource } from '../apiTypes.ts';
 import type { CollaborationHistory, Past } from '../graph/history.ts';
 import { predictors, type MethodId, type Predictor } from '../predictors/index.ts';
 import { FIRST_YEAR, LAST_YEAR } from '../timeline.ts';
@@ -57,17 +58,24 @@ const trialSchema = z.strictObject({
   researcher: z.number().int().nonnegative(),
   year: z.number().int(),
   method: z.string(),
+  source: z.enum(['random', 'success']),
 });
 
-/** Le client n'envoie que ces trois champs : c'est le serveur qui calcule le résultat. */
-export function readTrialRequest(body: unknown): { researcher: string; year: string; method: string } {
+/** Le client n'envoie que ces quatre champs : c'est le serveur qui calcule le résultat. */
+export function readTrialRequest(body: unknown): {
+  researcher: string;
+  year: string;
+  method: string;
+  source: TrialSource;
+} {
   const { success, data } = trialSchema.safeParse(body);
   if (!success) {
     throw new ApiError(
       400,
       'invalid_body',
-      'Envoyez exactement trois champs : researcher, year et method. Le serveur calcule le résultat.',
+      'Envoyez exactement quatre champs : researcher, year, method et source (random ou success). Le serveur calcule le résultat.',
     );
   }
-  return { researcher: String(data.researcher), year: String(data.year), method: data.method };
+  const { researcher, year, method, source } = data;
+  return { researcher: String(researcher), year: String(year), method, source };
 }

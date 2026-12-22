@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { CollaborationHistory } from '../graph/history.ts';
 import { pickRandom, pickSuccess } from '../researchers/picks.ts';
-import { buildProfile } from '../researchers/profile.ts';
+import { buildProfile, MAX_SHOWN_COLLABORATORS } from '../researchers/profile.ts';
 import { buildReveal } from '../researchers/reveal.ts';
 import type { Storage } from '../storage/index.ts';
 import { ApiError } from './errors.ts';
@@ -26,8 +26,11 @@ export function researcherRoutes(history: CollaborationHistory, storage: Storage
       return;
     }
 
-    const cases = (await storage.readResult('successCases'))?.[year];
-    if (!cases) throw notComputed("La liste des cas réussis n'a pas encore été calculée.");
+    const allCases = (await storage.readResult('successCases'))?.[year];
+    if (!allCases) throw notComputed("La liste des cas réussis n'a pas encore été calculée.");
+    // Au-delà de 60 collaborateurs, une partie du réseau serait masquée à l'écran.
+    const graph = history.graphAtYear(year);
+    const cases = allCases.filter((u) => graph.degree(u) <= MAX_SHOWN_COLLABORATORS);
 
     const key = `${year}-${predictor.id}`;
     if (!remainingCases.has(key)) remainingCases.set(key, [...cases]);

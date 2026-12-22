@@ -1,5 +1,5 @@
+import type { Trial } from '../apiTypes.ts';
 import type { EpochResults, Results } from '../evaluation/evaluate.ts';
-import type { MethodId } from '../predictors/index.ts';
 
 /** Ce que `npm run precompute` calcule une fois pour toutes. */
 export interface StoredResults {
@@ -17,16 +17,7 @@ export interface StoredResults {
 
 export type ResultName = keyof StoredResults;
 
-/** Une révélation faite pendant la démo. */
-export interface Trial {
-  researcher: number;
-  year: number;
-  method: MethodId;
-  correct: number;
-  predictionCount: number;
-  /** Date au format ISO. */
-  createdAt: string;
-}
+export type { Trial };
 
 /** La même interface pour MongoDB et pour les fichiers JSON. */
 export interface Storage {

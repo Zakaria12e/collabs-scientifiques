@@ -38,10 +38,11 @@ export class MongoStorage implements Storage {
   async listTrials(): Promise<Trial[]> {
     // Les identifiants de MongoDB croissent avec le temps.
     const documents = await this.trials.find().sort({ _id: -1 }).lean();
-    return documents.map(({ researcher, year, method, correct, predictionCount, createdAt }) => ({
+    return documents.map(({ researcher, year, method, source, correct, predictionCount, createdAt }) => ({
       researcher,
       year,
       method,
+      source,
       correct,
       predictionCount,
       createdAt,

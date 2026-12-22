@@ -1,22 +1,17 @@
 import { Router } from 'express';
+import type { Trial, TrialSource, TrialSummary, TrialTotals } from '../apiTypes.ts';
 import type { CollaborationHistory } from '../graph/history.ts';
 import { buildReveal } from '../researchers/reveal.ts';
-import type { Storage, Trial } from '../storage/index.ts';
+import type { Storage } from '../storage/index.ts';
 import { readMethod, readResearcher, readTrialRequest, readYear } from './parameters.ts';
 
 /** GET, POST et DELETE /api/trials : l'historique des révélations de la démo. */
 export function trialRoutes(history: CollaborationHistory, storage: Storage): Router {
   const router = Router();
 
-  const summary = async () => {
+  const summary = async (): Promise<TrialSummary> => {
     const trials = await storage.listTrials();
-    const total = (pick: (trial: Trial) => number) => trials.reduce((sum, t) => sum + pick(t), 0);
-    return {
-      count: trials.length,
-      correct: total(({ correct }) => correct),
-      predictionCount: total(({ predictionCount }) => predictionCount),
-      trials,
-    };
+    return { random: totalsOf(trials, 'random'), success: totalsOf(trials, 'success'), trials };
   };
 
   router.get('/', async (_request, response) => {
@@ -34,6 +29,7 @@ export function trialRoutes(history: CollaborationHistory, storage: Storage): Ro
       researcher,
       year: past.year,
       method: predictor.id,
+      source: body.source,
       correct,
       predictionCount,
       createdAt: new Date().toISOString(),
@@ -47,4 +43,13 @@ export function trialRoutes(history: CollaborationHistory, storage: Storage): Ro
   });
 
   return router;
+}
+
+function totalsOf(trials: readonly Trial[], source: TrialSource): TrialTotals {
+  const chosen = trials.filter((trial) => trial.source === source);
+  return {
+    count: chosen.length,
+    correct: chosen.reduce((sum, { correct }) => sum + correct, 0),
+    predictionCount: chosen.reduce((sum, { predictionCount }) => sum + predictionCount, 0),
+  };
 }

@@ -4,8 +4,7 @@ import { loadHistory } from '../src/graph/history.ts';
 import { rememberEigenvalue } from '../src/graph/spectral.ts';
 import { predictors } from '../src/predictors/index.ts';
 import { countCorrect } from '../src/researchers/reveal.ts';
-import type { Profile } from '../src/researchers/profile.ts';
-import type { Reveal } from '../src/researchers/reveal.ts';
+import type { Profile, Reveal } from '../src/apiTypes.ts';
 import { contrastingAuthors } from './falsify.ts';
 import { startServer } from './testServer.ts';
 
@@ -69,7 +68,13 @@ describe('GET /api/researchers/:id', () => {
 
   it.each(predictors.map(({ id }) => id))('justifie ses prédictions : %s', async (method) => {
     const { predictions } = await profileOf(ordinary, method);
-    expect(predictions.map(({ rank }) => rank)).toEqual(predictions.map((_, i) => i + 1));
+    // Même score, même rang ; sinon le rang compte tous ceux qui sont devant.
+    predictions.forEach(({ rank, tiedCount, score }, i) => {
+      const shownWithSameScore = predictions.filter((p) => Math.fround(p.score) === Math.fround(score));
+      expect(rank).toBe(1 + predictions.findIndex((p) => Math.fround(p.score) === Math.fround(score)));
+      expect(rank).toBeLessThanOrEqual(i + 1);
+      expect(tiedCount).toBeGreaterThanOrEqual(shownWithSameScore.length);
+    });
     expect(predictions.length).toBeGreaterThan(0);
     for (const { id, commonNeighbors, distance, path } of predictions) {
       expect(graph.hasEdge(ordinary, id)).toBe(false);
@@ -103,12 +108,13 @@ describe('GET /api/researchers/:id/reveal', () => {
     expect(reveal.revealedYears).toEqual([2018, 2019]);
 
     const rankOf = new Map(predictions.map(({ id, rank }) => [id, rank]));
-    for (const { id, status, rank, commonNeighborCount } of reveal.collaborations) {
+    for (const { id, status, rank, tiedCount, commonNeighbors } of reveal.collaborations) {
       expect(status === 'predicted').toBe(rankOf.has(id));
       if (status === 'predicted') expect(rank).toBe(rankOf.get(id));
-      if (status === 'missed') expect(rank).toBeGreaterThan(10);
+      // Un rang de 10 ou moins n'est possible qu'à égalité avec des prédictions affichées.
+      if (status === 'missed') expect(rank! + tiedCount! - 1).toBeGreaterThan(10);
       if (status === 'unscored') expect(rank).toBeNull();
-      expect(commonNeighborCount).toBe(graph.commonNeighbors(busy, id).length);
+      expect(commonNeighbors.map((w) => w.id)).toEqual(graph.commonNeighbors(busy, id));
     }
     expect(reveal.correct).toBe(reveal.collaborations.filter((c) => c.status === 'predicted').length);
     const predictor = predictors.find(({ id }) => id === method)!;
@@ -154,6 +160,14 @@ describe('GET /api/researchers/pick', () => {
     expect(ids.size).toBeGreaterThan(15);
   });
 
+  it('ne propose jamais un cas réussi de plus de 60 collaborateurs', async () => {
+    await storage.writeResult('successCases', { 2016: [hub], 2017: [hub, ordinary] });
+    for (let i = 0; i < 10; i++) {
+      expect((await request('/api/researchers/pick?mode=success&year=2017')).body.id).toBe(ordinary);
+    }
+    expect((await request('/api/researchers/pick?mode=success&year=2016')).status).toBe(404);
+  });
+
   it('explique clairement l’absence de cas réussi', async () => {
     await storage.writeResult('successCases', { 2016: [], 2017: [leaf] });
     const none = await request('/api/researchers/pick?mode=success&year=2016');
@@ -171,26 +185,39 @@ describe('GET /api/researchers/pick', () => {
 });
 
 describe('/api/trials', () => {
-  it('recalcule le résultat et refuse celui du client', async () => {
-    const trial = { researcher: ordinary, year, method: 'katz' };
-    const cheat = await request('/api/trials', { method: 'POST', body: { ...trial, correct: 10 } });
-    expect(cheat.status).toBe(400);
-    expect((await request('/api/trials')).body.count).toBe(0);
+  const send = (body: unknown) => request('/api/trials', { method: 'POST', body });
+  const none = { count: 0, correct: 0, predictionCount: 0 };
 
-    const { status, body } = await request('/api/trials', { method: 'POST', body: trial });
+  it('recalcule le résultat et refuse celui du client', async () => {
+    const trial = { researcher: ordinary, year, method: 'katz', source: 'random' };
+    expect((await send({ ...trial, correct: 10 })).status).toBe(400);
+    expect((await request('/api/trials')).body).toEqual({ random: none, success: none, trials: [] });
+
+    const { status, body } = await send(trial);
     const { correct, predictionCount } = await revealOf(ordinary, 'katz');
     expect(status).toBe(201);
-    expect(body).toMatchObject({ count: 1, correct, predictionCount, trials: [{ ...trial, correct, predictionCount }] });
+    expect(body.random).toEqual({ count: 1, correct, predictionCount });
+    expect(body.trials).toMatchObject([{ ...trial, correct, predictionCount }]);
   });
 
-  it('refuse un contenu illisible ou un chercheur inconnu', async () => {
-    expect((await request('/api/trials', { method: 'POST', body: '{abc' })).body.error.code).toBe('invalid_body');
-    const unknown = { researcher: 999_999, year, method: 'aa' };
-    expect((await request('/api/trials', { method: 'POST', body: unknown })).status).toBe(404);
+  it('compte à part les tirages au hasard et les cas réussis, sans total', async () => {
+    const { body } = await send({ researcher: hub, year, method: 'aa', source: 'success' });
+    const { correct, predictionCount } = await revealOf(hub);
+    expect(body.random.count).toBe(1);
+    expect(body.success).toEqual({ count: 1, correct, predictionCount });
+    expect(Object.keys(body).sort()).toEqual(['random', 'success', 'trials']);
+  });
+
+  it('refuse une recherche par numéro, un contenu illisible ou un chercheur inconnu', async () => {
+    const trial = { researcher: ordinary, year, method: 'aa' };
+    expect((await send(trial)).status).toBe(400);
+    expect((await send({ ...trial, source: 'search' })).status).toBe(400);
+    expect((await send('{abc')).body.error.code).toBe('invalid_body');
+    expect((await send({ ...trial, researcher: 999_999, source: 'random' })).status).toBe(404);
   });
 
   it('s’efface', async () => {
     const { body } = await request('/api/trials', { method: 'DELETE' });
-    expect(body).toEqual({ count: 0, correct: 0, predictionCount: 0, trials: [] });
+    expect(body).toEqual({ random: none, success: none, trials: [] });
   });
 });
