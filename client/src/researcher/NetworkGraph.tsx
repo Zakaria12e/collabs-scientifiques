@@ -1,151 +1,194 @@
-import { useState, type KeyboardEvent, type ReactNode, type SVGProps } from 'react';
-import type { Profile } from '@/api/types';
-import { labelAt, type Label, type Point } from './circle';
-import type { Highlight, Target } from './highlight';
-import { CENTER_RADIUS, type Layout, type PlacedArrival, type PlacedNode, type Size } from './layout';
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type SVGProps } from 'react';
+import type { Label, Point } from './circle';
+import { centerLabel, type Highlight, type Target } from './highlight';
+import { CENTER_RADIUS, type Size } from './layout';
+import { Painter } from './painter';
+import type { Scene, Tone } from './scene';
+import type { Player } from './usePlayer';
 
 interface NetworkGraphProps {
-  profile: Profile;
-  layout: Layout;
+  researcherId: number;
+  player: Player;
   size: Size;
-  isRevealed: boolean;
   highlight: Highlight | null;
   onTarget: (target: Target | null) => void;
   onSelect: (id: number) => void;
 }
 
+/** Du plus discret au plus important : ce qui est dessiné en dernier passe devant. */
+const TONES: readonly Tone[] = ['known', 'newcomer', 'missed', 'predicted', 'confirmed'];
+
 /** Ce qui n'est pas concerné par le survol s'éteint presque. */
 const DIMMED = 0.14;
 
+/** Un auteur à dessiner, avec tous les aspects qu'il prendra pendant l'animation. */
+interface CastMember {
+  id: number;
+  tones: Tone[];
+  labels: Partial<Record<Tone, string>>;
+}
+
 /**
- * Le réseau d'un chercheur. Tout est déjà placé par `computeLayout` : ce
- * composant ne fait que dessiner.
+ * Le réseau d'un chercheur. React ne crée que les éléments : leurs positions et
+ * leurs opacités viennent de la scène en cours, écrite par `Painter`.
  */
-export function NetworkGraph(props: NetworkGraphProps) {
-  const { profile, layout, size, isRevealed, highlight, onTarget, onSelect } = props;
-  const { center, rings, collaborators, predictions, arrivals } = layout;
-  const position = new Map(collaborators.map((node) => [node.id, node]));
-  const isLit = (id: number) => !highlight || highlight.lit.has(id);
-  const opacityOf = (id: number) => (isLit(id) ? 1 : DIMMED);
-  /** Les liens du réseau passent à l'arrière-plan pendant un survol. */
-  const background = highlight ? DIMMED : 1;
+export function NetworkGraph({ researcherId, player, size, highlight, onTarget, onSelect }: NetworkGraphProps) {
+  const { plan, time, isPlaying } = player;
+  const svgRef = useRef<SVGSVGElement>(null);
+  const cast = useMemo(() => castOf(plan.scenes), [plan]);
+  const edgeKeys = useMemo(() => [...new Set(plan.scenes.flatMap((scene) => [...scene.edges.keys()]))], [plan]);
+  const last = plan.scenes[plan.scenes.length - 1];
   // Plus il y a de liens entre collaborateurs, plus chacun doit être discret.
-  const edgeOpacity = Math.max(0.12, Math.min(0.3, 6 / Math.max(1, profile.edges.length) ** 0.75));
+  const edgeOpacity = Math.max(0.12, Math.min(0.3, 6 / Math.max(1, last.edges.size) ** 0.75));
+  const brightId = highlight?.target.id ?? null;
+
+  useLayoutEffect(() => {
+    const painter = new Painter(svgRef.current!);
+    const paint = () => painter.paint(plan.sceneAt(time.get()), edgeOpacity, brightId);
+    paint();
+    return time.on('change', paint);
+  }, [plan, time, edgeOpacity, brightId]);
+
+  /** Éteint ce que le survol ne concerne pas. Ce réglage s'ajoute à ceux de la scène. */
+  const dimmed = (id: number) => ({ opacity: !highlight || highlight.lit.has(id) ? 1 : DIMMED });
+  const background = { opacity: highlight ? DIMMED : 1 };
+  /** Ce qu'est un auteur une fois l'animation finie, ou `null` s'il n'est plus à l'écran. */
+  const kindOf = ({ id }: CastMember): Target['kind'] | null => {
+    const tones = last.actors.get(id)?.tones;
+    if (!tones) return null;
+    return tones.known ? 'collaborator' : tones.predicted ? 'prediction' : 'arrival';
+  };
 
   return (
     <svg
+      ref={svgRef}
       width={size.width}
       height={size.height}
-      className="block"
+      className={isPlaying ? 'pointer-events-none block' : 'block'}
       role="group"
-      aria-label={`Réseau du chercheur ${profile.id}`}
+      aria-label={`Réseau du chercheur ${researcherId}`}
       onMouseLeave={() => onTarget(null)}
     >
-      {[rings.first, rings.second, rings.third].map(
-        (radius) =>
-          radius !== null && (
-            <circle key={radius} cx={center.x} cy={center.y} r={radius} fill="none" className="stroke-line" />
-          ),
-      )}
+      {[1, 2, 3].map((ring) => (
+        <circle key={ring} data-ring={ring} fill="none" className="stroke-line" />
+      ))}
 
-      <g opacity={background} className="stroke-ink">
-        {profile.edges.map(({ source, target }) => (
-          <Line key={`${source}-${target}`} from={position.get(source)!} to={position.get(target)!} opacity={edgeOpacity} />
-        ))}
-        {collaborators.map((node) => (
-          <Line key={node.id} from={center} to={node} opacity={0.4} />
+      <g className="fading stroke-ink" style={background}>
+        {edgeKeys.map((key) => (
+          <line key={key} data-edge={key} />
         ))}
       </g>
-
-      {predictions.map((node, i) => (
-        <Line
-          key={node.id}
-          from={center}
-          to={node}
-          className="stroke-predicted"
-          strokeWidth={2}
-          strokeDasharray="2 7"
-          // Un décalage par trait : sans lui, les points alignés dessinent des arcs près du centre.
-          strokeDashoffset={i * 4}
-          strokeLinecap="round"
-          opacity={isRevealed && highlight?.target.id !== node.id ? 0.35 * opacityOf(node.id) : opacityOf(node.id)}
-        />
-      ))}
-      {arrivals.map((node) => (
-        <Line key={node.id} from={center} to={node} className={arrivalStroke(node)} strokeWidth={node.collaboration.status === 'predicted' ? 2.5 : 1.5} opacity={opacityOf(node.id)} />
-      ))}
-
-      {highlight?.edges.map(([from, to], i) => (
-        <Line key={i} from={from} to={to} className="stroke-ink" strokeWidth={1.5} />
-      ))}
-      {highlight?.relays.map((relay) => (
-        <circle key={relay.id} cx={relay.x} cy={relay.y} r={4} className="fill-ground stroke-ink" strokeWidth={1.5} />
+      {TONES.map((tone) => (
+        <g key={tone}>
+          {cast.map(
+            ({ id, tones }, i) =>
+              tones.includes(tone) && (
+                <line
+                  key={id}
+                  data-link={`${tone}-${id}`}
+                  className={`fading ${LINK_CLASS[tone]}`}
+                  style={tone === 'known' ? background : dimmed(id)}
+                  // Un décalage par trait : sans lui, les points alignés dessinent des arcs près du centre.
+                  strokeDashoffset={tone === 'predicted' ? i * 4 : undefined}
+                />
+              ),
+          )}
+        </g>
       ))}
 
-      <CollaboratorNodes {...props} opacityOf={opacityOf} />
-
-      {predictions.map((node) => (
-        <Node
-          key={node.id}
-          node={node}
-          name={`Prédiction ${node.id}`}
-          opacity={isRevealed && highlight?.target.id !== node.id ? Math.min(0.45, opacityOf(node.id)) : opacityOf(node.id)}
-          onTarget={(on) => onTarget(on ? { kind: 'prediction', id: node.id } : null)}
-          onSelect={() => onSelect(node.id)}
-        >
-          <circle cx={node.x} cy={node.y} r={node.radius} className="fill-predicted" />
-        </Node>
-      ))}
-      {arrivals.map((node) => (
-        <Node
-          key={node.id}
-          node={node}
-          name={`Nouvelle collaboration avec ${node.id}`}
-          opacity={opacityOf(node.id)}
-          onTarget={(on) => onTarget(on ? { kind: 'arrival', id: node.id } : null)}
-          onSelect={() => onSelect(node.id)}
-        >
-          <ArrivalMark node={node} />
-        </Node>
+      {highlight?.edges.map(([from, to], i) => <Line key={i} from={from} to={to} />)}
+      {highlight?.relays.map(({ id, x, y }) => (
+        <circle key={id} cx={x} cy={y} r={4} className="fill-ground stroke-ink" strokeWidth={1.5} />
       ))}
 
-      <circle cx={center.x} cy={center.y} r={CENTER_RADIUS} className="fill-ink stroke-ground" strokeWidth={4} />
+      <Actors cast={cast} kindOf={kindOf} dimmed={dimmed} onTarget={onTarget} onSelect={onSelect} />
+      <circle
+        cx={last.center.x}
+        cy={last.center.y}
+        r={CENTER_RADIUS}
+        className="fill-ink stroke-ground"
+        strokeWidth={4}
+      />
 
       {/* Un contour noir détache chaque numéro des traits qui passent dessous. */}
-      <g className="pointer-events-none stroke-ground text-[14px] select-none [paint-order:stroke]" strokeWidth={6} strokeLinejoin="round">
-        {predictions.map(({ id, label }) => (
-          <Text key={id} label={label} className={isRevealed ? 'fill-muted' : 'fill-ink'} opacity={opacityOf(id)} />
-        ))}
-        {arrivals.map(({ id, label, collaboration }) => (
-          <Text
-            key={id}
-            // Pendant un survol, les rangs s'effacent devant le numéro survolé.
-            label={highlight && collaboration.status !== 'predicted' ? null : label}
-            className={collaboration.status === 'predicted' ? 'fill-confirmed' : 'fill-missed'}
-            opacity={opacityOf(id)}
-          />
-        ))}
-        <HoverLabel layout={layout} highlight={highlight} />
-        <Text
-          label={{ text: String(profile.id), x: center.x, y: center.y + CENTER_RADIUS + 16, anchor: 'middle' }}
-          className="fill-ink font-semibold"
-        />
+      <g
+        className="pointer-events-none stroke-ground text-[14px] select-none [paint-order:stroke]"
+        strokeWidth={6}
+        strokeLinejoin="round"
+        textAnchor="middle"
+      >
+        {TONES.map((tone) =>
+          cast.map(
+            ({ id, labels }) =>
+              labels[tone] !== undefined && (
+                <text
+                  key={`${tone}-${id}`}
+                  data-label={`${tone}-${id}`}
+                  dominantBaseline="central"
+                  className={`fading ${LABEL_CLASS[tone]}`}
+                  // Pendant un survol, les rangs s'effacent devant les numéros.
+                  style={tone === 'missed' && highlight ? { opacity: 0 } : dimmed(id)}
+                >
+                  {labels[tone]}
+                </text>
+              ),
+          ),
+        )}
+        {highlight?.labels.map((label) => <Text key={label.text} label={label} />)}
+        <Text label={centerLabel(last.center, researcherId)} className="font-semibold" />
       </g>
     </svg>
   );
 }
 
+const LINK_CLASS: Record<Tone, string> = {
+  known: 'stroke-ink',
+  newcomer: 'stroke-muted',
+  missed: 'stroke-missed',
+  predicted: 'stroke-predicted [stroke-dasharray:2_7] [stroke-linecap:round] [stroke-width:2]',
+  confirmed: 'stroke-confirmed [stroke-width:3]',
+};
+
+const LABEL_CLASS: Record<Tone, string> = {
+  known: 'fill-ink',
+  newcomer: 'fill-muted',
+  missed: 'fill-missed',
+  predicted: 'fill-ink',
+  confirmed: 'fill-confirmed',
+};
+
+function castOf(scenes: readonly Scene[]): CastMember[] {
+  const members = new Map<number, CastMember>();
+  for (const { id, tones, labels } of scenes.flatMap((scene) => [...scene.actors.values()])) {
+    const known = members.get(id);
+    const all = new Set([...(known?.tones ?? []), ...(Object.keys(tones) as Tone[])]);
+    members.set(id, {
+      id,
+      tones: TONES.filter((tone) => all.has(tone)),
+      labels: { ...known?.labels, ...labels },
+    });
+  }
+  // L'ordre de dessin : les prédictions et les confirmées passent devant.
+  const rank = ({ tones }: CastMember) => TONES.indexOf(tones.at(-1)!);
+  return [...members.values()].sort((a, b) => rank(a) - rank(b));
+}
+
+interface ActorsProps {
+  cast: CastMember[];
+  kindOf: (member: CastMember) => Target['kind'] | null;
+  dimmed: (id: number) => { opacity: number };
+  onTarget: NetworkGraphProps['onTarget'];
+  onSelect: NetworkGraphProps['onSelect'];
+}
+
 /**
- * Les collaborateurs. Au clavier, le cercle entier ne prend qu'un arrêt de
- * tabulation, puis les flèches passent d'un collaborateur au suivant.
+ * Les sommets. Au clavier, le premier cercle ne prend qu'un arrêt de
+ * tabulation, puis les flèches passent d'un collaborateur au suivant. Les
+ * autres s'atteignent par la liste.
  */
-function CollaboratorNodes({
-  layout: { collaborators },
-  opacityOf,
-  onTarget,
-  onSelect,
-}: NetworkGraphProps & { opacityOf: (id: number) => number }) {
+function Actors({ cast, kindOf, dimmed, onTarget, onSelect }: ActorsProps) {
   const [current, setCurrent] = useState(0);
+  const collaborators = cast.filter((member) => kindOf(member) === 'collaborator');
   const active = Math.min(current, collaborators.length - 1);
 
   const move = (event: KeyboardEvent<SVGGElement>) => {
@@ -154,115 +197,76 @@ function CollaboratorNodes({
     event.preventDefault();
     const next = (active + step + collaborators.length) % collaborators.length;
     setCurrent(next);
-    (event.currentTarget.children[next] as SVGGElement).focus();
+    event.currentTarget.querySelector<SVGGElement>(`[data-actor="${collaborators[next].id}"]`)?.focus();
   };
 
   return (
     <g onKeyDown={move}>
-      {collaborators.map((node, i) => (
-        <Node
-          key={node.id}
-          node={node}
-          name={`Collaborateur ${node.id}`}
-          opacity={opacityOf(node.id)}
-          tabIndex={i === active ? 0 : -1}
-          onTarget={(on) => onTarget(on ? { kind: 'collaborator', id: node.id } : null)}
-          onSelect={() => onSelect(node.id)}
-        >
-          <circle cx={node.x} cy={node.y} r={node.radius} className="fill-ink" />
-        </Node>
-      ))}
+      {cast.map((member) => {
+        const { id, tones } = member;
+        const kind = kindOf(member);
+        return (
+          <g
+            key={id}
+            data-actor={id}
+            role="button"
+            aria-label={kind ? `${ROLE_NAME[kind]} ${id}` : undefined}
+            aria-hidden={kind === null}
+            tabIndex={id === collaborators[active]?.id ? 0 : -1}
+            className="fading cursor-pointer"
+            style={dimmed(id)}
+            onMouseEnter={() => kind && onTarget({ kind, id })}
+            onFocus={() => kind && onTarget({ kind, id })}
+            onBlur={() => onTarget(null)}
+            onClick={() => onSelect(id)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return;
+              event.preventDefault();
+              onSelect(id);
+            }}
+          >
+            {tones.map((tone) => (
+              <g key={tone} data-disc={`${tone}-${id}`}>
+                {/* Une zone plus large que le point, pour le viser sans effort. */}
+                <circle r={2} fill="transparent" />
+                {DISC[tone]}
+              </g>
+            ))}
+          </g>
+        );
+      })}
     </g>
   );
 }
 
-interface NodeProps {
-  node: PlacedNode;
-  name: string;
-  opacity: number;
-  tabIndex?: number;
-  onTarget: (on: boolean) => void;
-  onSelect: () => void;
-  children: ReactNode;
-}
+const ROLE_NAME: Record<Target['kind'], string> = {
+  collaborator: 'Collaborateur',
+  prediction: 'Prédiction',
+  arrival: 'Nouvelle collaboration avec',
+};
 
-/** Un sommet cliquable. Les prédictions s'atteignent au clavier par la liste. */
-function Node({ node, name, opacity, tabIndex = -1, onTarget, onSelect, children }: NodeProps) {
-  return (
-    <g
-      role="button"
-      aria-label={name}
-      tabIndex={tabIndex}
-      opacity={opacity}
-      className="cursor-pointer"
-      onMouseEnter={() => onTarget(true)}
-      onFocus={() => onTarget(true)}
-      onBlur={() => onTarget(false)}
-      onClick={onSelect}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        onSelect();
-      }}
-    >
-      {/* Une zone plus large que le point, pour le viser sans effort. */}
-      <circle cx={node.x} cy={node.y} r={Math.max(10, node.radius + 4)} fill="transparent" />
-      {children}
-    </g>
-  );
-}
-
-const arrivalStroke = ({ collaboration: { status } }: PlacedArrival) =>
-  status === 'predicted' ? 'stroke-confirmed' : status === 'newcomer' ? 'stroke-muted' : 'stroke-missed';
-
-/** Confirmée : disque plein et coche. Manquée ou nouvel auteur : contour vide. */
-function ArrivalMark({ node }: { node: PlacedArrival }) {
-  const { x, y, radius } = node;
-  if (node.collaboration.status !== 'predicted') {
-    return <circle cx={x} cy={y} r={radius} strokeWidth={2} className={`fill-ground ${arrivalStroke(node)}`} />;
-  }
-  return (
+/** Dessinés avec un rayon de 1, puis agrandis. La forme double toujours la couleur. */
+const DISC: Record<Tone, ReactNode> = {
+  known: <circle r={1} className="fill-ink" />,
+  predicted: <circle r={1} className="fill-predicted" />,
+  missed: <circle r={0.85} className="fill-ground stroke-missed [stroke-width:0.3]" />,
+  newcomer: <circle r={0.85} className="fill-ground stroke-muted [stroke-width:0.3]" />,
+  confirmed: (
     <>
-      <circle cx={x} cy={y} r={radius} className="fill-confirmed" />
-      <path
-        d={`M${x - radius * 0.42} ${y + radius * 0.04} l${radius * 0.3} ${radius * 0.32} l${radius * 0.56} ${-radius * 0.66}`}
-        fill="none"
-        strokeWidth={1.8}
-        className="stroke-ground"
-      />
+      <circle r={1} className="fill-confirmed" />
+      <path d="M-0.42 0.04 l0.3 0.32 l0.56 -0.66" fill="none" className="stroke-ground [stroke-width:0.2]" />
     </>
-  );
-}
+  ),
+};
 
-/** Le numéro d'un collaborateur, ou d'une collaboration manquée, seulement au survol. */
-function HoverLabel({ layout, highlight }: { layout: Layout; highlight: Highlight | null }) {
-  if (!highlight) return null;
-  const { target } = highlight;
-  const node =
-    target.kind === 'collaborator'
-      ? layout.collaborators.find(({ id }) => id === target.id)
-      : layout.arrivals.find(({ id, collaboration }) => id === target.id && collaboration.status !== 'predicted');
-  if (!node) return null;
-  const label = labelAt(layout.center, layout.rings.first, node.angle, node.radius, String(node.id));
-  return <Text label={label} className="fill-ink" />;
-}
-
-function Text({
-  label,
-  ...props
-}: { label: Label | null } & Omit<SVGProps<SVGTextElement>, 'x' | 'y'>) {
-  if (!label) return null;
+function Text({ label, className = '' }: { label: Label; className?: string }) {
   return (
-    <text x={label.x} y={label.y} textAnchor={label.anchor} dominantBaseline="central" {...props}>
+    <text x={label.x} y={label.y} dominantBaseline="central" className={`fill-ink ${className}`}>
       {label.text}
     </text>
   );
 }
 
-function Line({
-  from,
-  to,
-  ...props
-}: { from: Point; to: Point } & Omit<SVGProps<SVGLineElement>, 'from' | 'to'>) {
-  return <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} {...props} />;
+function Line({ from, to, ...props }: { from: Point; to: Point } & Omit<SVGProps<SVGLineElement>, 'from' | 'to'>) {
+  return <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} className="stroke-ink" strokeWidth={1.5} {...props} />;
 }

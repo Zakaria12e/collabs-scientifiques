@@ -1,30 +1,36 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { fetchProfile, fetchReveal, fetchTrials, pickResearcher, recordTrial, type View } from '@/api/client';
+import {
+  clearTrials,
+  fetchProfile,
+  fetchReveal,
+  fetchTrials,
+  pickResearcher,
+  recordTrial,
+  type View,
+} from '@/api/client';
 import { DEFAULT_METHOD, isMethodId, methods } from '@/api/methods';
-import type { MethodId, Reveal, TrialSource } from '@/api/types';
+import type { MethodId, Profile, Reveal, TrialSource, TrialSummary } from '@/api/types';
 import { Navigation } from '@/components/Navigation';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { count, formatInteger } from '@/lib/format';
+import { count } from '@/lib/format';
 import { useSize } from '@/lib/useSize';
-import { cn } from '@/lib/utils';
 import { Counters } from '@/researcher/Counters';
-import { explainArrival, explainCollaborator, explainPrediction } from '@/researcher/explain';
+import { CutList } from '@/researcher/CutList';
+import { explainArrival, explainCollaborator, explainPrediction, introduce } from '@/researcher/explain';
 import { computeHighlight, type Target } from '@/researcher/highlight';
-import { computeLayout } from '@/researcher/layout';
 import { NetworkGraph } from '@/researcher/NetworkGraph';
 import { RankingPanel } from '@/researcher/RankingPanel';
 import { Search } from '@/researcher/Search';
 import { Summary, SUMMARY_CORNER } from '@/researcher/Summary';
-import { LAST_YEAR, Timeline } from '@/researcher/Timeline';
+import { Timeline } from '@/researcher/Timeline';
+import { LAST_YEAR } from '@/researcher/timelineScale';
+import { usePlayer } from '@/researcher/usePlayer';
 
 /** À partir de cette largeur, les textes se placent à côté du graphe, et non au-dessus. */
 const WIDE_GRAPH = 700;
-
-/** Une même révélation n'est comptée qu'une fois, même si on y revient. */
-const counted = new Set<string>();
 
 const keyOf = ({ id, year, method }: View) => `${id}/${year}/${method}`;
 
@@ -63,67 +69,114 @@ export function ResearcherPage() {
   // La révélation disparaît d'elle-même dès qu'on change de chercheur, d'année ou de méthode.
   const [shownReveal, setShownReveal] = useState<{ key: string; data: Reveal } | null>(null);
   const reveal = shownReveal?.key === keyOf(view) && !isPlaceholderData ? shownReveal.data : null;
+  /** Le nouveau total, gardé de côté : l'afficher tout de suite dévoilerait le bilan. */
+  const [pendingTrials, setPendingTrials] = useState<TrialSummary | null>(null);
   const revealing = useMutation({
     mutationFn: async () => {
+      setTarget(null);
       const data = await fetchReveal(view);
       setShownReveal({ key: keyOf(view), data });
-      const trialKey = `${source}/${keyOf(view)}`;
-      if (source && !counted.has(trialKey)) {
-        counted.add(trialKey);
-        queryClient.setQueryData(['trials'], await recordTrial(view, source));
-      }
+      // Une même révélation n'est comptée qu'une fois, même si on y revient.
+      const isCounted = trials?.trials.some(
+        (trial) =>
+          String(trial.researcher) === view.id &&
+          trial.year === view.year &&
+          trial.method === view.method &&
+          trial.source === source,
+      );
+      if (source && !isCounted) setPendingTrials(await recordTrial(view, source));
     },
   });
   const picking = useMutation({
     mutationFn: (mode: TrialSource) => pickResearcher(mode, view),
     onSuccess: ({ id, mode }) => goTo({ id: String(id), source: mode }),
   });
+  const resetting = useMutation({
+    mutationFn: clearTrials,
+    onSuccess: (summary) => queryClient.setQueryData(['trials'], summary),
+  });
 
   const [target, setTarget] = useState<Target | null>(null);
   const [graphRef, size] = useSize();
-  const layout = useMemo(
-    () => profile && size && computeLayout(profile, reveal, size, size.width >= WIDE_GRAPH ? SUMMARY_CORNER : null),
-    [profile, reveal, size],
+  const corner = size && size.width >= WIDE_GRAPH ? SUMMARY_CORNER : null;
+  const { player, layout } = usePlayer(profile, reveal, size, corner);
+  const isRevealing = player?.plan.kind === 'reveal' && player.isPlaying;
+  const progress = player?.progress ?? { confirmedUntil: -Infinity, isComplete: false };
+  const highlight = useMemo(
+    () => (profile && layout && target && !player?.isPlaying ? computeHighlight(profile, layout, target) : null),
+    [profile, layout, target, player?.isPlaying],
   );
-  const highlight = profile && layout && target ? computeHighlight(profile, layout, target) : null;
+
+  // Le compteur attend le bilan, ou l'abandon de la révélation.
+  useEffect(() => {
+    if (!pendingTrials || isRevealing || (reveal && !progress.isComplete)) return;
+    queryClient.setQueryData(['trials'], pendingTrials);
+    setPendingTrials(null);
+  }, [pendingTrials, isRevealing, reveal, progress.isComplete, queryClient]);
+
+  useSpaceToSkip(player?.isPlaying ? player.finish : null, isRevealing);
+
+  /** Pendant la révélation, un clic n'importe où la termine, sauf sur « Revenir ». */
+  const skipOnClick = (event: MouseEvent) => {
+    if (!player?.isPlaying) return;
+    if (!isRevealing) {
+      // L'ouverture s'arrête, et le clic fait quand même ce qu'il devait faire.
+      player.finish();
+      return;
+    }
+    if ((event.target as Element).closest('[data-cancel]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    player.finish();
+  };
+
   const usesNeighborhood = methods.find(({ id }) => id === view.method)!.usesNeighborhood;
-  const failure = picking.error ?? error ?? revealing.error;
+  const failure = picking.error ?? error ?? revealing.error ?? resetting.error;
+  const isReady = profile !== undefined && !error;
 
   return (
-    <div className="min-h-full wide:grid wide:h-full wide:grid-cols-[1fr_380px] wide:grid-rows-[1fr_120px]">
+    <div
+      className="min-h-full wide:grid wide:h-full wide:grid-cols-[1fr_380px] wide:grid-rows-[1fr_120px]"
+      onClickCapture={skipOnClick}
+    >
       <main className="relative min-h-0 min-w-0">
         <div className="pointer-events-none z-10 flex flex-col p-6 wide:absolute wide:inset-0 wide:p-8">
           <Navigation />
           {!error && <h1 className="mt-8 text-title font-semibold">Chercheur {view.id}</h1>}
-          {profile && !error && (
-            <p className="text-muted wide:max-w-64 tall:max-w-96">
+          {isReady && (
+            <div className="text-muted wide:max-w-64 tall:max-w-96">
               {count(profile.collaborators.total, 'collaborateur')} fin {profile.year}
               {profile.collaborators.hidden > 0 &&
                 `, dont les ${profile.collaborators.shown.length} plus fréquents à l'écran`}
-              .{source === 'success' && ' Cas réussi, choisi exprès.'}
-            </p>
+              .{source === 'success' && <p>Choisi parmi les cas réussis.</p>}
+            </div>
           )}
           {/* Une place fixe : le survol ne déplace rien. */}
-          <div className={cn('mt-6 wide:max-w-56 tall:max-w-80', failure ? 'mt-8' : 'max-wide:hidden')} aria-live="polite">
-            {failure && <p>{failure.message}</p>}
-            {!failure && highlight && profile && (
+          <div className="mt-5 wide:max-w-56 tall:max-w-80" aria-live="polite">
+            {failure ? (
+              <p>{failure.message}</p>
+            ) : highlight && profile ? (
               <Explanation profile={profile} reveal={reveal} target={highlight.target} />
+            ) : (
+              isReady && !progress.isComplete && <p>{introduce(profile)}</p>
             )}
           </div>
-          {reveal && layout && (
-            <div className="mt-6 wide:absolute wide:bottom-8 wide:left-8 wide:mt-0">
-              <Summary reveal={reveal} hiddenCount={layout.hiddenArrivals} isQuiet={highlight !== null} />
+          {reveal && layout && progress.isComplete && (
+            <div className="mt-6 wide:absolute wide:bottom-7 wide:left-8 wide:mt-0">
+              <Summary reveal={reveal} hiddenCount={layout.hiddenArrivals} />
             </div>
           )}
         </div>
 
-        <div ref={graphRef} className="overflow-hidden max-wide:h-[100vw] max-wide:max-h-[80vh] wide:absolute wide:inset-0">
-          {profile && layout && size && !error && (
+        <div
+          ref={graphRef}
+          className="overflow-hidden max-wide:h-[100vw] max-wide:max-h-[80vh] wide:absolute wide:inset-0"
+        >
+          {player && size && !error && (
             <NetworkGraph
-              profile={profile}
-              layout={layout}
+              researcherId={profile!.id}
+              player={player}
               size={size}
-              isRevealed={reveal !== null}
               highlight={highlight}
               onTarget={setTarget}
               onSelect={select}
@@ -133,7 +186,7 @@ export function ResearcherPage() {
       </main>
 
       <aside className="flex min-h-0 flex-col border-line bg-surface max-wide:border-t wide:border-l">
-        <div className="space-y-2 p-6 pb-4">
+        <div className="space-y-2 p-6 pb-3">
           <Search
             isPicking={picking.isPending}
             onSearch={(id) => goTo({ id, year: LAST_YEAR, source: null })}
@@ -152,34 +205,37 @@ export function ResearcherPage() {
             </SelectContent>
           </Select>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
-          {profile && !error && (
+        <CutList>
+          {isReady && (
             <RankingPanel
               profile={profile}
               reveal={reveal}
+              progress={progress}
               usesNeighborhood={usesNeighborhood}
               target={target}
               onTarget={setTarget}
               onSelect={select}
             />
           )}
-        </div>
-        <div className="border-t border-line px-6 py-3 empty:hidden">
-          <Counters trials={trials} />
+        </CutList>
+        <div className="px-6 py-3 empty:hidden">
+          <Counters trials={trials} onReset={() => resetting.mutate()} />
         </div>
       </aside>
 
       <footer className="flex items-center gap-6 border-t border-line px-6 max-wide:flex-col max-wide:py-4 wide:col-span-2 wide:gap-0 wide:px-0">
         <div className="h-[119px] min-w-0 flex-1 max-wide:w-full max-wide:overflow-x-auto wide:px-8">
-          {profile && !error && (
-            <Timeline profile={profile} reveal={reveal} onYear={(year) => goTo({ year })} />
-          )}
+          {isReady && player && <Timeline profile={profile} player={player} onYear={(year) => goTo({ year })} />}
         </div>
         <div className="w-full wide:w-[380px] wide:px-6">
-          {profile &&
-            !error &&
+          {isReady &&
             (reveal ? (
-              <Button className="w-full" onClick={() => setShownReveal(null)}>
+              <Button
+                data-cancel
+                className="w-full"
+                // Le second clic d'un double-clic sur « Révéler » ne doit pas tout annuler.
+                onClick={(event) => event.detail < 2 && setShownReveal(null)}
+              >
                 Revenir en {profile.year}
               </Button>
             ) : (
@@ -194,20 +250,34 @@ export function ResearcherPage() {
             ))}
         </div>
       </footer>
-      <span className="sr-only">{profile && `${formatInteger(profile.candidateCount)} candidats`}</span>
     </div>
   );
 }
 
-function Explanation({
-  profile,
-  reveal,
-  target,
-}: {
-  profile: NonNullable<Parameters<typeof explainPrediction>[0]>;
-  reveal: Reveal | null;
-  target: Target;
-}) {
+/**
+ * Espace termine l'animation. Pendant la révélation, le bouton « Revenir » a
+ * encore le focus : sans précaution, Espace l'actionnerait.
+ */
+function useSpaceToSkip(finish: (() => void) | null, isExclusive: boolean) {
+  useEffect(() => {
+    if (!finish) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== ' ') return;
+      const isTyping = (event.target as Element).closest('input, button, [role=combobox]');
+      if (!isExclusive && isTyping) return;
+      event.preventDefault();
+      event.stopPropagation();
+      // C'est en relâchant la touche qu'un bouton s'actionne : on l'en empêche aussi.
+      const swallow = (release: KeyboardEvent) => release.key === ' ' && release.preventDefault();
+      window.addEventListener('keyup', swallow, { capture: true, once: true });
+      finish();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [finish, isExclusive]);
+}
+
+function Explanation({ profile, reveal, target }: { profile: Profile; reveal: Reveal | null; target: Target }) {
   const sentences = (() => {
     if (target.kind === 'collaborator') {
       const collaborator = profile.collaborators.shown.find(({ id }) => id === target.id);
