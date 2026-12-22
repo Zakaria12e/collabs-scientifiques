@@ -8,3 +8,5 @@ dist/
 server/data/*.csv
 # Produit par npm run precompute
 server/results/
+# Captures d’écran de vérification
+captures/

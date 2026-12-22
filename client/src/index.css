@@ -1,0 +1,91 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/geist';
+
+/* Les seules couleurs, tailles et polices de l'application (section 8 du cahier des charges). */
+@theme {
+  --color-*: initial;
+  --color-ground: #000000;
+  --color-surface: #0a0a0a;
+  --color-line: #262626;
+  --color-ink: #ffffff;
+  --color-muted: #a1a1a1;
+  /* Ces trois couleurs ont toujours le même sens et ne servent à rien d'autre. */
+  --color-predicted: #4da3ff;
+  --color-confirmed: #3dd68c;
+  --color-missed: #ff4d8d;
+
+  --font-sans: 'Geist Variable', sans-serif;
+
+  --text-*: initial;
+  --text-note: 13px;
+  --text-note--line-height: 18px;
+  --text-body: 16px;
+  --text-body--line-height: 24px;
+  --text-title: 28px;
+  --text-title--line-height: 34px;
+
+  --shadow-*: initial;
+  --animate-*: initial;
+  --breakpoint-wide: 1100px;
+}
+
+/* Sur un grand écran, les lignes du classement respirent davantage. */
+@custom-variant tall (@media (min-height: 900px));
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 24px;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button:not(:disabled),
+  a {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+}
+
+/*
+ * Le curseur de la frise est un vrai champ « range », donc utilisable au clavier.
+ * Il est transparent : c'est la frise dessinée dessous qui montre l'année choisie.
+ */
+@layer components {
+  .timeline-cursor {
+    margin: 0;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+
+    &:disabled {
+      cursor: default;
+    }
+
+    &::-webkit-slider-thumb {
+      appearance: none;
+      width: var(--column);
+      height: 100%;
+    }
+
+    &::-moz-range-thumb {
+      width: var(--column);
+      height: 100%;
+      border: 0;
+      background: transparent;
+    }
+  }
+}
