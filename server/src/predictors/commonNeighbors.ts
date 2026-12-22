@@ -1,3 +1,4 @@
+import { keepCandidates } from './candidates.ts';
 import { sumOverCommonNeighbors } from './neighborhood.ts';
 import type { Predictor } from './predictor.ts';
 
@@ -5,5 +6,8 @@ import type { Predictor } from './predictor.ts';
 export const commonNeighbors: Predictor = {
   id: 'cn',
   name: 'Voisins communs',
-  scoreFrom: (graph, u) => sumOverCommonNeighbors(graph, u, () => 1),
+  notion: 'Voisinage',
+  scoreFrom(graph, u) {
+    return keepCandidates(graph, u, sumOverCommonNeighbors(graph, u, () => 1));
+  },
 };

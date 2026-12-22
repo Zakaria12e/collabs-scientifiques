@@ -1,3 +1,4 @@
+import { keepCandidates } from './candidates.ts';
 import { sumOverCommonNeighbors } from './neighborhood.ts';
 import type { Predictor } from './predictor.ts';
 
@@ -5,5 +6,8 @@ import type { Predictor } from './predictor.ts';
 export const resourceAllocation: Predictor = {
   id: 'ra',
   name: 'Allocation de ressources',
-  scoreFrom: (graph, u) => sumOverCommonNeighbors(graph, u, (degree) => 1 / degree),
+  notion: 'Voisinage',
+  scoreFrom(graph, u) {
+    return keepCandidates(graph, u, sumOverCommonNeighbors(graph, u, (degree) => 1 / degree));
+  },
 };

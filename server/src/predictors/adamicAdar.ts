@@ -1,3 +1,4 @@
+import { keepCandidates } from './candidates.ts';
 import { sumOverCommonNeighbors } from './neighborhood.ts';
 import type { Predictor } from './predictor.ts';
 
@@ -9,5 +10,8 @@ import type { Predictor } from './predictor.ts';
 export const adamicAdar: Predictor = {
   id: 'aa',
   name: 'Adamic-Adar',
-  scoreFrom: (graph, u) => sumOverCommonNeighbors(graph, u, (degree) => 1 / Math.log(degree)),
+  notion: 'Voisinage',
+  scoreFrom(graph, u) {
+    return keepCandidates(graph, u, sumOverCommonNeighbors(graph, u, (degree) => 1 / Math.log(degree)));
+  },
 };

@@ -1,4 +1,5 @@
 import { largestEigenvalue, multiplyByAdjacency } from '../graph/spectral.ts';
+import { keepCandidates } from './candidates.ts';
 import type { Predictor } from './predictor.ts';
 
 /** Longueur maximale des chemins comptés. */
@@ -17,12 +18,11 @@ const DAMPING = 0.5;
 export const katz: Predictor = {
   id: 'katz',
   name: 'Katz',
+  notion: 'Chemins',
   scoreFrom(graph, u) {
     const n = graph.vertexCount;
     const scores = new Float64Array(n);
-    if (graph.edgeCount === 0) return scores;
-
-    // λ₁ est celui du graphe reçu, pas celui du graphe complet.
+    // λ₁ est celui du graphe de l'année T, jamais celui du graphe final.
     const beta = DAMPING / largestEigenvalue(graph);
 
     let paths: Float64Array = new Float64Array(n);
@@ -35,8 +35,6 @@ export const katz: Predictor = {
         scores[v] += paths[v];
       }
     }
-
-    scores[u] = 0;
-    return scores;
+    return keepCandidates(graph, u, scores);
   },
 };

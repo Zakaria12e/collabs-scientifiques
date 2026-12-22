@@ -9,11 +9,8 @@ import { resourceAllocation } from './resourceAllocation.ts';
 
 export type { MethodId, Predictor } from './predictor.ts';
 
-/**
- * Les 7 méthodes définies par une formule, dans l'ordre d'affichage.
- * Leurs scores servent aussi de variables au modèle appris.
- */
-export const formulaPredictors: readonly Predictor[] = [
+/** Les 7 méthodes, dans l'ordre d'affichage. */
+export const predictors: readonly Predictor[] = [
   commonNeighbors,
   jaccard,
   adamicAdar,

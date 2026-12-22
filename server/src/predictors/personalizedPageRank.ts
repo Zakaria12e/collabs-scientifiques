@@ -1,44 +1,34 @@
 import type { Graph } from '../graph/graph.ts';
+import { keepCandidates } from './candidates.ts';
 import type { Predictor } from './predictor.ts';
 
 /** Probabilité de revenir au départ à chaque pas. */
 const RETURN_PROBABILITY = 0.15;
 const CONTINUE_PROBABILITY = 1 - RETURN_PROBABILITY;
+const ITERATIONS = 25;
 
 /**
- * Chaque itération multiplie l'erreur par 0,85 au plus : après t itérations,
- * elle est inférieure à 2 · 0,85ᵗ. On choisit t pour que 0,85ᵗ ≤ 10⁻¹².
- *
- * Ce nombre est le même pour tous les sommets de départ. C'est nécessaire :
- * la relation k(u) · πᵤ(v) = k(v) · πᵥ(u), utilisée plus bas, est exacte après
- * t itérations des deux côtés, mais pas si l'un des calculs s'arrête plus tôt.
- */
-const ITERATIONS = Math.ceil(Math.log(1e-12) / Math.log(CONTINUE_PROBABILITY));
-
-/**
- * πᵤ : la probabilité de présence, sur chaque sommet, d'un marcheur parti de u.
+ * πᵤ : la probabilité de présence, sur chaque auteur, d'un marcheur parti de u,
+ * après 25 itérations de puissance.
  *
  * À chaque pas, le marcheur revient en u avec la probabilité 0,15. Sinon, il
- * passe sur un voisin choisi au hasard (itérations de puissance).
+ * passe sur un voisin choisi au hasard.
  */
 export function randomWalkFrom(graph: Graph, u: number): Float64Array {
-  const n = graph.vertexCount;
-  let probability = new Float64Array(n);
-  let next = new Float64Array(n);
+  const { offsets, targets } = graph;
+  let probability = new Float64Array(graph.vertexCount);
+  let next = new Float64Array(graph.vertexCount);
   probability[u] = 1;
   // Sans voisin, le marcheur ne quitte jamais u.
-  if (graph.degree(u) === 0) return probability;
+  if (!graph.isPresent(u)) return probability;
 
   for (let iteration = 0; iteration < ITERATIONS; iteration++) {
     next.fill(0);
     next[u] = RETURN_PROBABILITY;
-    for (let w = 0; w < n; w++) {
+    for (let w = 0; w < probability.length; w++) {
       if (probability[w] === 0) continue;
-      const list = graph.neighbors[w];
-      const share = (CONTINUE_PROBABILITY * probability[w]) / list.length;
-      // Boucle la plus exécutée du projet : avec un indice, elle est nettement
-      // plus rapide qu'avec for...of.
-      for (let i = 0; i < list.length; i++) next[list[i]] += share;
+      const share = (CONTINUE_PROBABILITY * probability[w]) / graph.degree(w);
+      for (let i = offsets[w]; i < offsets[w + 1]; i++) next[targets[i]] += share;
     }
     // Les deux tableaux échangent leurs rôles, ce qui évite d'en créer un par tour.
     [probability, next] = [next, probability];
@@ -50,20 +40,22 @@ export function randomWalkFrom(graph: Graph, u: number): Float64Array {
  * PageRank personnalisé : s(u, v) = πᵤ(v) + πᵥ(u).
  *
  * Le graphe est non orienté, donc k(u) · πᵤ(v) = k(v) · πᵥ(u). On en déduit
- * πᵥ(u) sans lancer de second calcul depuis v.
+ * πᵥ(u) sans second calcul. L'égalité est exacte à chaque itération, à condition
+ * de faire le même nombre d'itérations depuis u et depuis v.
  */
 export const personalizedPageRank: Predictor = {
   id: 'ppr',
   name: 'PageRank personnalisé',
+  notion: 'Marche aléatoire',
   scoreFrom(graph, u) {
     const fromU = randomWalkFrom(graph, u);
     const scores = new Float64Array(graph.vertexCount);
-    for (let v = 0; v < graph.vertexCount; v++) {
-      // Un sommet inaccessible a un score nul. Cela écarte aussi le cas k(v) = 0.
-      if (v === u || fromU[v] === 0) continue;
+    for (let v = 0; v < scores.length; v++) {
+      // Un auteur jamais atteint a un score nul. Cela écarte aussi le cas k(v) = 0.
+      if (fromU[v] === 0) continue;
       const towardU = (fromU[v] * graph.degree(u)) / graph.degree(v);
       scores[v] = fromU[v] + towardU;
     }
-    return scores;
+    return keepCandidates(graph, u, scores);
   },
 };
