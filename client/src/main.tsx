@@ -5,6 +5,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
 import { ApiError } from './api/client';
 import './index.css';
 import { ResearcherPage } from './pages/ResearcherPage';
+import { ResultsPage } from './pages/ResultsPage';
 import { StartPage } from './pages/StartPage';
 import { UnfinishedPage } from './pages/UnfinishedPage';
 
@@ -26,7 +27,7 @@ const router = createBrowserRouter([
   { path: '/chercheur', element: <StartPage /> },
   { path: '/chercheur/:id', element: <ResearcherPage /> },
   { path: '/methodes', element: <UnfinishedPage /> },
-  { path: '/resultats', element: <UnfinishedPage /> },
+  { path: '/resultats', element: <ResultsPage /> },
   { path: '*', element: <Navigate replace to="/" /> },
 ]);
 

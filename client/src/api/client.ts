@@ -1,4 +1,4 @@
-import type { ApiFailure, MethodId, Pick, Profile, Reveal, TrialSource, TrialSummary } from './types';
+import type { ApiFailure, EvaluationResponse, MethodId, Pick, Profile, Reveal, TrialSource, TrialSummary } from './types';
 
 /** Un message du serveur, rédigé pour être affiché tel quel. */
 export class ApiError extends Error {
@@ -45,6 +45,8 @@ export const fetchReveal = (view: View) =>
 
 export const pickResearcher = (mode: TrialSource, view: Omit<View, 'id'>) =>
   request<Pick>(`/researchers/pick?mode=${mode}&${viewQuery(view)}`);
+
+export const fetchEvaluation = () => request<EvaluationResponse>('/evaluation');
 
 export const fetchTrials = () => request<TrialSummary>('/trials');
 

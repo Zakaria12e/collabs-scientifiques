@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import type { EvaluationResponse } from '../apiTypes.ts';
 import { findDiscoveries } from '../evaluation/discoveries.ts';
 import { evaluatedMethods } from '../evaluation/methods.ts';
 import { predictors } from '../predictors/index.ts';
@@ -11,7 +12,7 @@ export function evaluationRoutes(storage: Storage): Router {
     const evaluation = await storage.readResult('evaluation');
     if (!evaluation) throw notComputed("L'évaluation n'a pas encore été calculée.");
     const { epochs, average } = evaluation;
-    response.json({
+    const body: EvaluationResponse = {
       methods: evaluatedMethods.map(({ id, name }) => ({
         id,
         name,
@@ -20,6 +21,7 @@ export function evaluationRoutes(storage: Storage): Router {
       epochs,
       average,
       discoveries: findDiscoveries(epochs, average),
-    });
+    };
+    response.json(body);
   });
 }

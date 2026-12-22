@@ -1,11 +1,25 @@
+import type { Discoveries } from './evaluation/discoveries.ts';
+import type { EpochResults, Results } from './evaluation/evaluate.ts';
+import type { EvaluatedId } from './evaluation/methods.ts';
 import type { MethodId } from './predictors/predictor.ts';
 
 /**
  * La forme des réponses de l'API, partagée entre le serveur et le client. Ce
- * fichier ne contient que des types et n'importe rien de propre à Node.
+ * fichier ne contient que des types : il n'en reste rien dans le programme.
  */
 
-export type { MethodId };
+export type { Discoveries, EpochResults, EvaluatedId, MethodId, Results };
+export type { Estimate } from './evaluation/metrics.ts';
+
+/** Les résultats enregistrés par `npm run precompute`. */
+export interface EvaluationResponse {
+  /** Les 7 méthodes, puis la référence au hasard, qui n'a pas de notion. */
+  methods: { id: EvaluatedId; name: string; notion: string | null }[];
+  epochs: EpochResults[];
+  /** Moyenne des époques. */
+  average: Results;
+  discoveries: Discoveries;
+}
 
 /** La fiche d'un chercheur, vue de l'année T : rien n'est postérieur à T. */
 export interface Profile {
