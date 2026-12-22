@@ -31,6 +31,11 @@ export function largestEigenvalue(graph: Graph): number {
   return eigenvalue;
 }
 
+/** Reprend une valeur de λ₁ calculée plus tôt sur ce même graphe. */
+export function rememberEigenvalue(graph: Graph, eigenvalue: number): void {
+  cache.set(graph, eigenvalue);
+}
+
 /**
  * Méthode de la puissance : x est multiplié par la matrice, encore et encore,
  * et s'aligne sur le vecteur propre de λ₁.

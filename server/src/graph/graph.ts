@@ -14,7 +14,8 @@ export class Graph {
   readonly offsets: Int32Array;
   readonly targets: Int32Array;
 
-  private constructor(offsets: Int32Array, targets: Int32Array) {
+  /** Reprend des tableaux CSR déjà construits. Sinon, utiliser `fromPairs`. */
+  constructor(offsets: Int32Array, targets: Int32Array) {
     this.offsets = offsets;
     this.targets = targets;
   }

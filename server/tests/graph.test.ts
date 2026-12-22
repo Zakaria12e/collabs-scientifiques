@@ -3,6 +3,7 @@ import { futureCollaborations } from '../src/evaluation/future.ts';
 import { componentSizes } from '../src/graph/components.ts';
 import { Graph } from '../src/graph/graph.ts';
 import { parseCollaborations } from '../src/graph/history.ts';
+import { reorderDepthFirst } from '../src/graph/reorder.ts';
 import { largestEigenvalue } from '../src/graph/spectral.ts';
 import { graphStatistics } from '../src/graph/statistics.ts';
 import { toyGraph } from './toyGraph.ts';
@@ -90,5 +91,19 @@ describe('historique', () => {
     expect(() => parseCollaborations(`${header}1,2,2000`)).toThrow(/Ligne 2 illisible/);
     expect(() => parseCollaborations(`${header}1,x,2000,1`)).toThrow(/Ligne 2 illisible/);
     expect(() => parseCollaborations(`${header}1,2,2001,1\n1,2,2000,1`)).toThrow(/triées/);
+  });
+});
+
+describe('renumérotation', () => {
+  it('garde exactement les mêmes arêtes', () => {
+    const original = Graph.fromPairs(8, [1, 1, 2, 2, 3, 4, 6], [2, 3, 3, 4, 4, 5, 7]);
+    const { graph, positions } = reorderDepthFirst(original);
+    expect([...positions].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(graph.edgeCount).toBe(original.edgeCount);
+    for (let u = 0; u < 8; u++) {
+      for (let v = 0; v < 8; v++) {
+        expect(graph.hasEdge(positions[u], positions[v])).toBe(original.hasEdge(u, v));
+      }
+    }
   });
 });
