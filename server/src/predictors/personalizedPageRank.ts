@@ -24,19 +24,24 @@ const ITERATIONS = Math.ceil(Math.log(1e-12) / Math.log(CONTINUE_PROBABILITY));
 export function randomWalkFrom(graph: Graph, u: number): Float64Array {
   const n = graph.vertexCount;
   let probability = new Float64Array(n);
+  let next = new Float64Array(n);
   probability[u] = 1;
   // Sans voisin, le marcheur ne quitte jamais u.
   if (graph.degree(u) === 0) return probability;
 
   for (let iteration = 0; iteration < ITERATIONS; iteration++) {
-    const next = new Float64Array(n);
+    next.fill(0);
     next[u] = RETURN_PROBABILITY;
     for (let w = 0; w < n; w++) {
       if (probability[w] === 0) continue;
-      const share = (CONTINUE_PROBABILITY * probability[w]) / graph.degree(w);
-      for (const v of graph.neighbors[w]) next[v] += share;
+      const list = graph.neighbors[w];
+      const share = (CONTINUE_PROBABILITY * probability[w]) / list.length;
+      // Boucle la plus exécutée du projet : avec un indice, elle est nettement
+      // plus rapide qu'avec for...of.
+      for (let i = 0; i < list.length; i++) next[list[i]] += share;
     }
-    probability = next;
+    // Les deux tableaux échangent leurs rôles, ce qui évite d'en créer un par tour.
+    [probability, next] = [next, probability];
   }
   return probability;
 }

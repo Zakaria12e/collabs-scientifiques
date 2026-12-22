@@ -7,8 +7,10 @@ const MAX_ITERATIONS = 5000;
 export function multiplyByAdjacency(graph: Graph, x: Float64Array): Float64Array {
   const y = new Float64Array(graph.vertexCount);
   for (let v = 0; v < graph.vertexCount; v++) {
+    const list = graph.neighbors[v];
     let sum = 0;
-    for (const w of graph.neighbors[v]) sum += x[w];
+    // Avec un indice, cette boucle est nettement plus rapide qu'avec for...of.
+    for (let i = 0; i < list.length; i++) sum += x[list[i]];
     y[v] = sum;
   }
   return y;
