@@ -6,7 +6,7 @@
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
     "types": ["vite/client", "node"],
-    "paths": { "@/*": ["./src/*"] },
+    "paths": { "@/*": ["./src/*"], "@engine/*": ["../server/src/*"] },
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,

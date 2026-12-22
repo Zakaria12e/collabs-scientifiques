@@ -22,6 +22,8 @@
   --text-note--line-height: 20px;
   --text-body: 16px;
   --text-body--line-height: 24px;
+  --text-lead: 20px;
+  --text-lead--line-height: 28px;
   --text-title: 28px;
   --text-title--line-height: 34px;
 
@@ -97,5 +99,38 @@
       border: 0;
       background: transparent;
     }
+  }
+}
+
+/*
+ * Les formules. KaTeX garde ses propres caractères, faits pour les mathématiques :
+ * c'est la seule exception à Geist. Ces règles sont hors des calques, sinon la
+ * feuille de style de KaTeX l'emporterait.
+ */
+.formula {
+  /* Sur son propre calque, le texte est lissé en gris : Windows colorerait les traits fins. */
+  will-change: transform;
+
+  .katex {
+    font-size: 1em;
+  }
+
+  .katex-display {
+    margin: 0;
+  }
+
+  .katex-display,
+  .katex-display > .katex {
+    text-align: left;
+  }
+}
+
+/* Dans une formule éclairée, seul le terme en cours est blanc. */
+.formula-lit {
+  color: var(--color-muted);
+
+  .term[data-lit],
+  .term[data-lit] .term {
+    color: var(--color-ink);
   }
 }

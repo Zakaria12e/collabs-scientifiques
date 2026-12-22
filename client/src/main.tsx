@@ -1,13 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
+import { createBrowserRouter, Navigate } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { ApiError } from './api/client';
 import './index.css';
 import { ResearcherPage } from './pages/ResearcherPage';
 import { ResultsPage } from './pages/ResultsPage';
 import { StartPage } from './pages/StartPage';
-import { UnfinishedPage } from './pages/UnfinishedPage';
+
+/** Chargée à part : les formules pèsent lourd et ne servent que là. */
+const MethodsPage = lazy(() => import('./pages/MethodsPage'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -26,7 +29,14 @@ const router = createBrowserRouter([
   { path: '/', element: <StartPage /> },
   { path: '/chercheur', element: <StartPage /> },
   { path: '/chercheur/:id', element: <ResearcherPage /> },
-  { path: '/methodes', element: <UnfinishedPage /> },
+  {
+    path: '/methodes',
+    element: (
+      <Suspense>
+        <MethodsPage />
+      </Suspense>
+    ),
+  },
   { path: '/resultats', element: <ResultsPage /> },
   { path: '*', element: <Navigate replace to="/" /> },
 ]);
