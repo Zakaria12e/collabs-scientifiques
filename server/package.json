@@ -1,0 +1,17 @@
+{
+  "name": "@collabs/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "stats": "tsx src/scripts/stats.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.13",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.12"
+  }
+}

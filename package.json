@@ -1,0 +1,18 @@
+{
+  "name": "collabs-scientifiques",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Prédire des collaborations scientifiques : prédiction de liens sur le graphe ca-GrQc",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "server"
+  ],
+  "scripts": {
+    "stats": "npm run stats --workspace server",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}
