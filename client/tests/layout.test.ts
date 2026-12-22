@@ -4,11 +4,11 @@ import { rememberEigenvalue } from '../../server/src/graph/spectral';
 import { predictors } from '../../server/src/predictors';
 import { buildProfile } from '../../server/src/researchers/profile';
 import { buildReveal } from '../../server/src/researchers/reveal';
-import { spread, TURN } from '../src/researcher/circle';
+import { boundsOf, spread, TURN } from '../src/researcher/circle';
 import { computeLayout, type PlacedNode } from '../src/researcher/layout';
 import { orderCollaborators } from '../src/researcher/order';
 import { SUMMARY_CORNER } from '../src/researcher/Summary';
-import { boxesOf, overlappingPairs, sizes } from './overlaps';
+import { overlappingPairs, shapesOf, sizes } from './overlaps';
 
 /** Les vraies données, sans serveur : la disposition doit tenir dans tous les cas. */
 const history = loadHistory();
@@ -32,7 +32,7 @@ describe.each(cases)('disposition : $name', ({ id, year }) => {
       for (const layout of layouts) {
         expect(overlappingPairs(layout)).toEqual([]);
         const nodes = [...layout.collaborators, ...layout.predictions, ...layout.arrivals];
-        for (const box of nodes.flatMap(boxesOf)) {
+        for (const box of nodes.flatMap(shapesOf).map(boundsOf)) {
           expect(box.left >= 0 && box.top >= 0 && box.right <= size.width && box.bottom <= size.height).toBe(true);
         }
       }

@@ -7,11 +7,10 @@ export interface Point {
   y: number;
 }
 
-export interface Label {
+/** Un texte, donné par son centre. */
+export interface Label extends Point {
   text: string;
-  x: number;
-  y: number;
-  anchor: 'start' | 'middle' | 'end';
+  width: number;
 }
 
 export interface Box {
@@ -22,7 +21,7 @@ export interface Box {
 }
 
 /** Taille d'un numéro écrit en 14 px, chiffres tabulaires. */
-const CHARACTER_WIDTH = 8.6;
+const CHARACTER_WIDTH = 8.4;
 const LABEL_HEIGHT = 17;
 /** Deux numéros voisins ne se touchent pas : il reste au moins cet espace entre eux. */
 const LABEL_PADDING = 6;
@@ -54,26 +53,50 @@ export function widestGap(angles: readonly number[]): number {
   return normalize(best.start + best.width / 2);
 }
 
-/** Place un texte à l'extérieur du cercle, en face d'un sommet. */
+/**
+ * Place un texte à l'extérieur du cercle, en face d'un sommet : à côté de lui
+ * sur les flancs, centré au-dessus ou au-dessous ailleurs. Le passage de l'un à
+ * l'autre est continu, donc un numéro ne saute pas quand son sommet se déplace.
+ */
 export function labelAt(center: Point, radius: number, angle: number, nodeRadius: number, text: string): Label {
-  const cosine = Math.cos(angle);
+  const width = text.length * CHARACTER_WIDTH;
   const distance = radius + nodeRadius + LABEL_GAP + (LABEL_HEIGHT / 2) * Math.abs(Math.sin(angle));
   const { x, y } = pointAt(center, distance, angle);
-  return { text, x, y, anchor: cosine > 0.3 ? 'start' : cosine < -0.3 ? 'end' : 'middle' };
+  const side = Math.max(-1, Math.min(1, Math.cos(angle) / 0.3));
+  return { text, width, x: x + (side * width) / 2, y };
 }
 
-export function labelBox({ text, x, y, anchor }: Label): Box {
-  const width = text.length * CHARACTER_WIDTH + LABEL_PADDING;
-  const left = anchor === 'start' ? x : anchor === 'end' ? x - width : x - width / 2;
-  return { left, right: left + width, top: y - LABEL_HEIGHT / 2, bottom: y + LABEL_HEIGHT / 2 };
+export function labelBox({ x, y, width }: Label): Box {
+  const half = (width + LABEL_PADDING) / 2;
+  return { left: x - half, right: x + half, top: y - LABEL_HEIGHT / 2, bottom: y + LABEL_HEIGHT / 2 };
 }
 
-export function nodeBox({ x, y }: Point, radius: number): Box {
+export interface Disc extends Point {
+  radius: number;
+}
+
+/** La place prise à l'écran : un disque pour un sommet, un rectangle pour un texte. */
+export type Shape = Disc | Box;
+
+const isDisc = (shape: Shape): shape is Disc => 'radius' in shape;
+
+export function overlaps(a: Shape, b: Shape): boolean {
+  if (isDisc(a)) {
+    if (isDisc(b)) return Math.hypot(a.x - b.x, a.y - b.y) < a.radius + b.radius;
+    // Le point du rectangle le plus proche du centre du disque.
+    const x = Math.max(b.left, Math.min(b.right, a.x));
+    const y = Math.max(b.top, Math.min(b.bottom, a.y));
+    return Math.hypot(a.x - x, a.y - y) < a.radius;
+  }
+  if (isDisc(b)) return overlaps(b, a);
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
+export function boundsOf(shape: Shape): Box {
+  if (!isDisc(shape)) return shape;
+  const { x, y, radius } = shape;
   return { left: x - radius, right: x + radius, top: y - radius, bottom: y + radius };
 }
-
-export const overlaps = (a: Box, b: Box) =>
-  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 /**
  * Écarte des angles trop proches en les déplaçant le moins possible.
@@ -81,9 +104,14 @@ export const overlaps = (a: Box, b: Box) =>
  * `desired` est trié dans l'ordre du cercle, et cet ordre est conservé.
  * `gaps[i]` est l'écart minimal entre l'élément i et le suivant, le dernier
  * étant suivi du premier. C'est une régression isotone (algorithme PAVA) :
- * elle minimise la somme des carrés des déplacements.
+ * elle minimise la somme des carrés des déplacements, chacun compté selon son
+ * poids. Un élément de grand poids reste presque à sa place.
  */
-export function spread(desired: readonly number[], gaps: readonly number[]): number[] {
+export function spread(
+  desired: readonly number[],
+  gaps: readonly number[],
+  weights: readonly number[] = desired.map(() => 1),
+): number[] {
   const n = desired.length;
   if (n < 2) return desired.map(normalize);
 
@@ -98,23 +126,33 @@ export function spread(desired: readonly number[], gaps: readonly number[]): num
   for (let k = 1; k < n; k++) offsets.push(offsets[k - 1] + gaps[indexes[k - 1]]);
   const needed = offsets[n - 1] + gaps[indexes[n - 1]];
 
-  const blocks: { sum: number; size: number }[] = [];
+  const blocks: { sum: number; weight: number; size: number }[] = [];
   indexes.forEach((i, k) => {
     const unwrapped = angles[i] + (i <= cut ? TURN : 0);
-    blocks.push({ sum: unwrapped - offsets[k], size: 1 });
+    blocks.push({ sum: (unwrapped - offsets[k]) * weights[i], weight: weights[i], size: 1 });
     while (blocks.length > 1) {
       const [previous, last] = blocks.slice(-2);
-      if (previous.sum / previous.size <= last.sum / last.size) break;
-      blocks.splice(-2, 2, { sum: previous.sum + last.sum, size: previous.size + last.size });
+      if (previous.sum / previous.weight <= last.sum / last.weight) break;
+      blocks.splice(-2, 2, {
+        sum: previous.sum + last.sum,
+        weight: previous.weight + last.weight,
+        size: previous.size + last.size,
+      });
     }
   });
-  let placed = blocks.flatMap(({ sum, size }) => new Array<number>(size).fill(sum / size)).map((z, k) => z + offsets[k]);
+  let placed = blocks
+    .flatMap(({ sum, weight, size }) => new Array<number>(size).fill(sum / weight))
+    .map((z, k) => z + offsets[k]);
 
   // Le dernier ne doit pas rattraper le premier. Sinon, on répartit tout le cercle.
   if (placed[n - 1] + gaps[indexes[n - 1]] > placed[0] + TURN + 1e-9) {
     const scale = Math.min(1, TURN / needed);
     const slack = Math.max(0, TURN - needed) / n;
-    placed = offsets.map((offset, k) => placed[0] + offset * scale + slack * k);
+    const even = offsets.map((offset, k) => offset * scale + slack * k);
+    // On tourne l'ensemble pour rester, en moyenne, le plus près possible des places voulues.
+    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+    const turn = indexes.reduce((sum, i, k) => sum + weights[i] * (angles[i] + (i <= cut ? TURN : 0) - even[k]), 0);
+    placed = even.map((angle) => angle + turn / totalWeight);
   }
 
   const result = new Array<number>(n);

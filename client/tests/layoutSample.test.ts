@@ -6,7 +6,7 @@ import { buildReveal } from '../../server/src/researchers/reveal';
 import { overlaps } from '../src/researcher/circle';
 import { computeLayout } from '../src/researcher/layout';
 import { SUMMARY_CORNER } from '../src/researcher/Summary';
-import { boxesOf, overlappingPairs, sizes } from './overlaps';
+import { overlappingPairs, shapesOf, sizes } from './overlaps';
 
 /**
  * Quelques chercheurs choisis à la main ne suffisent pas : d'autres placent
@@ -28,13 +28,20 @@ describe.each([2009, 2017])('300 chercheurs en %i', (year) => {
     reveal: buildReveal(history, year, id, adamicAdar),
   }));
 
-  it.each(sizes)('rien ne se chevauche, et le bilan reste dégagé en $width × $height', { timeout: 60_000 }, (size) => {
+  it.each(sizes)('rien ne se chevauche, le bilan reste dégagé et les anciens restent en place, en $width × $height', { timeout: 60_000 }, (size) => {
     const summary = { left: 0, right: SUMMARY_CORNER.width, top: size.height - SUMMARY_CORNER.height, bottom: size.height };
     const failures = cases.flatMap(({ id, profile, reveal }) => {
       const layout = computeLayout(profile, reveal, size, SUMMARY_CORNER);
+      const before = computeLayout(profile, null, size, SUMMARY_CORNER);
+      const places = new Map(before.collaborators.map((node) => [node.id, node]));
+      const shift = Math.max(...layout.collaborators.map(({ id: known, x, y }) => Math.hypot(x - places.get(known)!.x, y - places.get(known)!.y)));
+      // Ailleurs que sur un cercle saturé, aucun ancien ne bouge. Quand il n'y a plus de place
+      // entre 60 sommets, sur petit écran, ils se serrent : 83 px au pire, moins de 30 en général.
+      const isCrowded = layout.collaborators.length + layout.arrivals.length > (size.width > 1_000 ? 60 : 35);
+      const hasMoved = shift > (isCrowded ? 90 : 0);
       const nodes = [...layout.collaborators, ...layout.predictions, ...layout.arrivals];
-      const hidesSummary = nodes.flatMap(boxesOf).some((box) => overlaps(box, summary));
-      return [...overlappingPairs(layout), ...(hidesSummary ? ['bilan recouvert'] : [])].map((why) => `${id} : ${why}`);
+      const hidesSummary = nodes.flatMap(shapesOf).some((shape) => overlaps(shape, summary));
+      return [...overlappingPairs(layout), ...(hidesSummary ? ['bilan recouvert'] : []), ...(hasMoved ? [`un ancien a bougé de ${shift.toFixed()} px`] : [])].map((why) => `${id} : ${why}`);
     });
     expect(failures).toEqual([]);
   });

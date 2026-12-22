@@ -4,16 +4,16 @@ import {
   labelAt,
   labelBox,
   meanAngle,
-  nodeBox,
   normalize,
   overlaps,
   pointAt,
   spread,
   TURN,
   widestGap,
-  type Box,
+  type Disc,
   type Label,
   type Point,
+  type Shape,
 } from './circle';
 import { orderCollaborators } from './order';
 
@@ -31,8 +31,12 @@ export const PREDICTION_RADIUS = 6;
 export const CONFIRMED_RADIUS = 9;
 /** Écart minimal entre deux prédictions voisines, en radians : un éventail lisible de loin. */
 const PREDICTION_SPACING = 0.075;
+/** Quand le cercle est plein, les anciens collaborateurs bougent 30 fois moins que les nouveaux. */
+const KNOWN_WEIGHT = 30;
 /** Au-delà, les nouvelles collaborations restent dans la liste, pas sur le cercle. */
 export const MAX_ARRIVALS = 40;
+/** Au-delà, les rangs des collaborations manquées restent dans la liste : ils couvriraient le vert. */
+const MAX_RANKS = 12;
 
 /** Place réservée aux numéros, à l'extérieur du dernier cercle. */
 const LABEL_ROOM = { x: 66, y: 36 };
@@ -98,7 +102,7 @@ export function computeLayout(
   const predictions = placePredictions(profile.predictions, angles, center, rings);
   if (!reveal) return { center, rings, collaborators, predictions, arrivals: [], hiddenArrivals: 0 };
 
-  const ringAfter = placeArrivals(collaborators, predictions, reveal, angles, center, rings.first);
+  const ringAfter = placeArrivals(collaborators, predictions, reveal, center, rings.first);
   const confirmed = new Set(reveal.collaborations.filter((c) => c.status === 'predicted').map(({ id }) => id));
   return {
     center,
@@ -201,26 +205,104 @@ function relaysOf({ commonNeighbors, path }: PredictionDetails): number[] {
   return path ? [path[1]] : [];
 }
 
+/**
+ * Place les nouvelles collaborations sur le premier cercle.
+ *
+ * Les anciens collaborateurs ne bougent pas : chaque nouveau venu prend la
+ * place libre la plus proche de ses voisins communs. Si tout ne tient pas, on
+ * retire d'abord les rangs, puis on réduit les sommets. En dernier recours
+ * seulement, les anciens se serrent.
+ */
 function placeArrivals(
   collaborators: readonly PlacedNode[],
   predictions: readonly PlacedPrediction[],
   reveal: Reveal,
-  collaboratorAngles: ReadonlyMap<number, number>,
   center: Point,
   radius: number,
 ): Pick<Layout, 'collaborators' | 'arrivals' | 'hiddenArrivals'> {
+  // Les plus importantes choisissent leur place en premier.
   const importance = { predicted: 0, missed: 1, unscored: 2, newcomer: 3 };
   const shown = [...reveal.collaborations]
     .sort((a, b) => importance[a.status] - importance[b.status] || (a.rank ?? 0) - (b.rank ?? 0) || a.id - b.id)
     .slice(0, MAX_ARRIVALS);
+  const hiddenArrivals = reveal.collaborations.length - shown.length;
 
-  // Chacune arrive du côté de ses voisins communs. Les autres prennent les places libres.
-  const taken = collaborators.map(({ angle }) => angle);
+  const targets = targetAngles(shown, collaborators, predictions);
+  const itemsFor = (withRanks: boolean, missedRadius: number) =>
+    shown.map((collaboration, i): ArrivalItem => {
+      const isPredicted = collaboration.status === 'predicted';
+      return {
+        collaboration,
+        target: targets[i],
+        ring: radius,
+        group: '',
+        nodeRadius: isPredicted ? CONFIRMED_RADIUS : missedRadius,
+        text: isPredicted || withRanks ? arrivalText(collaboration) : null,
+      };
+    });
+  const finish = (items: readonly ArrivalItem[], angles: readonly number[]): PlacedArrival[] =>
+    items.map(({ collaboration, nodeRadius, text }, i) => ({
+      ...placeNode(collaboration.id, center, radius, angles[i], nodeRadius, text),
+      collaboration,
+    }));
+
+  const canShowRanks = shown.filter(({ rank, status }) => status === 'missed' && rank !== null).length <= MAX_RANKS;
+  const attempts = [itemsFor(canShowRanks, 6), itemsFor(false, 6), itemsFor(false, 5), itemsFor(false, 4), itemsFor(false, 3)];
+  for (const items of attempts) {
+    const angles = fitAround(items, collaborators, center);
+    if (angles) return { collaborators: [...collaborators], arrivals: finish(items, angles), hiddenArrivals };
+  }
+
+  const nodeRadius = collaboratorRadius((TURN * radius) / (collaborators.length + shown.length));
+  const everyone = [
+    ...collaborators.map(({ id, angle }) => ({
+      id,
+      collaboration: null,
+      target: angle,
+      ring: radius,
+      group: '',
+      nodeRadius,
+      text: null,
+      weight: KNOWN_WEIGHT,
+    })),
+    ...itemsFor(false, nodeRadius).map((item, i) => ({
+      ...item,
+      id: item.collaboration.id,
+      nodeRadius: Math.min(item.nodeRadius, nodeRadius + 2),
+      // Sans voisin commun, autant se répartir : un groupe entier pousserait trop les anciens.
+      target: item.collaboration.commonNeighbors.length > 0 ? item.target : (TURN * (i + 0.5)) / shown.length,
+    })),
+  ].sort((a, b) => normalize(a.target) - normalize(b.target));
+  const angles = separate(everyone, center);
+  const placed = everyone.map((item, i) => ({
+    ...placeNode(item.id, center, radius, angles[i], item.nodeRadius, item.text),
+    collaboration: item.collaboration,
+  }));
+  return {
+    collaborators: placed.filter(({ collaboration }) => collaboration === null),
+    arrivals: placed.filter((node): node is PlacedArrival => node.collaboration !== null),
+    hiddenArrivals,
+  };
+}
+
+interface ArrivalItem extends Item {
+  collaboration: RevealedCollaboration;
+}
+
+/** De quel côté arrive chaque nouvelle collaboration. */
+function targetAngles(
+  arrivals: readonly RevealedCollaboration[],
+  collaborators: readonly PlacedNode[],
+  predictions: readonly PlacedPrediction[],
+): number[] {
+  const known = new Map(collaborators.map(({ id, angle }) => [id, angle]));
+  // Sans voisin commun, aucun côté n'est préférable : on remplit le plus grand espace libre.
+  const taken = [...known.values()];
   const freeSpots = new Map<string, number>();
-  const targetOf = ({ id, status, commonNeighbors }: RevealedCollaboration): number => {
+  return arrivals.map(({ id, status, commonNeighbors }) => {
     const prediction = predictions.find((p) => p.id === id);
     if (prediction) return prediction.angle;
-    const visible = commonNeighbors.flatMap((w) => collaboratorAngles.get(w.id) ?? []);
+    const visible = commonNeighbors.flatMap((w) => known.get(w.id) ?? []);
     const target = visible.length > 0 ? meanAngle(visible) : null;
     if (target !== null) return target;
     if (!freeSpots.has(status)) {
@@ -228,51 +310,33 @@ function placeArrivals(
       taken.push(freeSpots.get(status)!);
     }
     return freeSpots.get(status)!;
-  };
-
-  const total = collaborators.length + shown.length;
-  const nodeRadius = collaboratorRadius((TURN * radius) / total);
-  const items = [
-    ...collaborators.map(({ id, angle }) => ({ id, target: angle, text: null, collaboration: null })),
-    ...shown.map((collaboration) => ({
-      id: collaboration.id,
-      target: targetOf(collaboration),
-      text: arrivalText(collaboration),
-      collaboration,
-    })),
-  ]
-    .map((item) => ({
-      ...item,
-      group: '',
-      ring: radius,
-      nodeRadius: arrivalRadius(item.collaboration, nodeRadius),
-    }))
-    .sort((a, b) => normalize(a.target) - normalize(b.target));
-
-  // Sur un cercle plein, les rangs restent dans la liste : seuls les numéros des prédictions tiennent.
-  const withoutRanks = items.map((item) =>
-    item.collaboration?.status === 'missed' ? { ...item, text: null } : item,
-  );
-  const [chosen, angles] = [items, withoutRanks]
-    .map((candidates) => [candidates, separate(candidates, center)] as const)
-    .find(([candidates, found]) => isClear(candidates, center, found)) ?? [
-    withoutRanks,
-    separate(withoutRanks, center),
-  ];
-  const placed = chosen.map((item, i) => ({
-    ...placeNode(item.id, center, radius, angles[i], item.nodeRadius, item.text),
-    collaboration: item.collaboration,
-  }));
-  return {
-    collaborators: placed.filter(({ collaboration }) => collaboration === null),
-    arrivals: placed.filter((node): node is PlacedArrival => node.collaboration !== null),
-    hiddenArrivals: reveal.collaborations.length - shown.length,
-  };
+  });
 }
 
-function arrivalRadius(collaboration: RevealedCollaboration | null, collaboratorRadius: number): number {
-  if (!collaboration) return collaboratorRadius;
-  return collaboration.status === 'predicted' ? CONFIRMED_RADIUS : Math.min(PREDICTION_RADIUS, collaboratorRadius + 1);
+/**
+ * Cherche, pour chaque élément, la place libre la plus proche de sa cible, en
+ * s'en éloignant de 1 px à la fois. Renvoie `null` si l'un d'eux n'en a aucune.
+ */
+function fitAround(items: readonly Item[], obstacles: readonly PlacedNode[], center: Point): number[] | null {
+  const taken: Shape[] = obstacles.map(({ x, y, radius }): Disc => ({ x, y, radius: radius + 1.5 }));
+  const angles: number[] = [];
+  for (const item of items) {
+    const step = 1 / item.ring;
+    let found: number | null = null;
+    for (let i = 0; i * step <= Math.PI && found === null; i++) {
+      for (const angle of i === 0 ? [item.target] : [item.target + i * step, item.target - i * step]) {
+        const [node, ...labels] = shapesOf(item, center, angle);
+        const shapes = [{ ...node, radius: item.nodeRadius + 1 }, ...labels];
+        if (shapes.some((shape) => taken.some((other) => overlaps(shape, other)))) continue;
+        found = angle;
+        taken.push(...shapes);
+        break;
+      }
+    }
+    if (found === null) return null;
+    angles.push(found);
+  }
+  return angles;
 }
 
 /** Une prédiction garde son numéro ; une collaboration manquée montre son rang. */
@@ -287,6 +351,7 @@ interface Item {
   nodeRadius: number;
   text: string | null;
   group: string;
+  weight?: number;
 }
 
 /**
@@ -302,9 +367,11 @@ function separate(items: readonly Item[], center: Point, spacing = 0): number[] 
     return Math.max(spacing, pixels / Math.min(item.ring, other.ring));
   });
 
-  let angles = spread(items.map(({ target }) => target), gaps);
+  const targets = items.map(({ target }) => target);
+  const weights = items.map(({ weight }) => weight ?? 1);
+  let angles = spread(targets, gaps, weights);
   for (let round = 0; round < 80; round++) {
-    const boxes = items.map((item, i) => boxesOf(item, center, angles[i]));
+    const boxes = items.map((item, i) => shapesOf(item, center, angles[i]));
     let clear = true;
     for (let i = 0; i < n; i++) {
       // Un numéro large peut atteindre les éléments suivants, pas seulement le premier.
@@ -316,18 +383,13 @@ function separate(items: readonly Item[], center: Point, spacing = 0): number[] 
       }
     }
     if (clear) break;
-    angles = spread(items.map(({ target }) => target), gaps);
+    angles = spread(targets, gaps, weights);
   }
   return angles;
 }
 
-function isClear(items: readonly Item[], center: Point, angles: readonly number[]): boolean {
-  const boxes = items.map((item, i) => boxesOf(item, center, angles[i]));
-  return boxes.every((a, i) => boxes.slice(i + 1).every((b) => !a.some((x) => b.some((y) => overlaps(x, y)))));
-}
-
-function boxesOf({ ring, nodeRadius, text }: Item, center: Point, angle: number): Box[] {
-  const node = nodeBox(pointAt(center, ring, angle), nodeRadius);
+function shapesOf({ ring, nodeRadius, text }: Item, center: Point, angle: number): [Disc, ...Shape[]] {
+  const node = { ...pointAt(center, ring, angle), radius: nodeRadius };
   return text === null ? [node] : [node, labelBox(labelAt(center, ring, angle, nodeRadius, text))];
 }
 
