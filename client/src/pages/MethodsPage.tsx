@@ -7,15 +7,17 @@ import { Navigation } from '@/components/Navigation';
 import { Button } from '@/components/ui/button';
 import { useSize } from '@/lib/useSize';
 import { cn } from '@/lib/utils';
-import { Formula, MathText } from '@/methods/Formula';
-import { formulas } from '@/methods/formulas';
-import { pairs, stepsFor, type Pair, type Step } from '@/methods/steps';
-import { ToyGraph } from '@/methods/ToyGraph';
-import { typicalWalk } from '@/methods/walks';
+import { Calculation } from '@/methods/Calculation';
+import { MathText } from '@/methods/Formula';
+import { StepGraph } from '@/methods/StepGraph';
+import { pairs, stepsFor, type Pair } from '@/methods/steps';
 
 const START_PAIR: Pair = [1, 4];
 /** Aucun voisin commun : les méthodes de voisinage n'ont rien à dire. */
 const DISTANT_PAIR: Pair = [1, 5];
+
+/** Assez pour 12 marches, le plus grand nombre qu'on liste. */
+const WALKS_HEIGHT = 150;
 
 const notions = [...new Set(methods.map(({ notion }) => notion))];
 const isSame = (a: Pair, b: Pair) => a[0] === b[0] && a[1] === b[1];
@@ -38,7 +40,9 @@ export default function MethodsPage() {
 
   const [index, setIndex] = useState(0);
   const steps = useMemo(() => stepsFor(method, pair), [method, pair]);
-  const step = steps[Math.min(index, steps.length - 1)];
+  // Quand la méthode vient de changer, l'ancien numéro d'étape peut dépasser la fin.
+  const shownIndex = Math.min(index, steps.length - 1);
+  const step = steps[shownIndex];
   // On part toujours de l'étape la plus récente : deux pressions rapides comptent pour deux.
   const move = (direction: 1 | -1) =>
     setIndex((current) => Math.max(0, Math.min(steps.length - 1, current + direction)));
@@ -58,8 +62,6 @@ export default function MethodsPage() {
   };
 
   const [graphRef, size] = useSize();
-  const { name } = methods.find(({ id }) => id === method)!;
-  const { latex, explanation } = formulas[method];
 
   return (
     <div className="min-h-full wide:grid wide:h-full wide:grid-cols-[1fr_380px] wide:grid-rows-[1fr_120px]">
@@ -105,8 +107,7 @@ export default function MethodsPage() {
               size={size}
               pair={pair}
               step={step}
-              // La place des marches est gardée à toutes les étapes, pour que le graphe ne bouge pas.
-              hasWalkList={steps.some(({ focus }) => focus.walks.length > 0)}
+              walksHeight={steps.some(({ focus }) => focus.walks.length > 0) ? WALKS_HEIGHT : 0}
               picking={picking}
               onPick={pick}
             />
@@ -115,33 +116,7 @@ export default function MethodsPage() {
       </main>
 
       <aside className="min-h-0 overflow-y-auto border-line bg-surface p-6 max-wide:border-t wide:border-l">
-        <h1 className="text-title font-semibold">{name}</h1>
-        <Formula latex={latex} lit={step.terms} className="mt-4 text-[22px]" />
-        <p className="mt-4">
-          <MathText>{explanation.join(' ')}</MathText>
-        </p>
-        <div className="mt-4 border-t border-line pt-3">
-          <h2 className="font-medium">
-            Pour la paire ({pair.join(', ')})
-          </h2>
-          <ol className="mt-1">
-            {steps.map(({ row }, i) => (
-              // Les lignes à venir gardent leur place, sans se montrer.
-              <li
-                key={i}
-                aria-hidden={i > index}
-                className={cn(
-                  'flex items-center justify-between gap-3 py-1 text-[20px]',
-                  i > index && 'invisible',
-                  i < index && 'text-muted',
-                )}
-              >
-                <Formula latex={row.label} />
-                <Formula latex={row.value} className="shrink-0" />
-              </li>
-            ))}
-          </ol>
-        </div>
+        <Calculation method={method} pair={pair} steps={steps} index={shownIndex} isExplained />
       </aside>
 
       <footer className="flex items-center border-t border-line max-wide:flex-col max-wide:gap-4 max-wide:p-6 wide:col-span-2">
@@ -169,65 +144,6 @@ export default function MethodsPage() {
     </div>
   );
 }
-
-/** Le graphe d'une étape, avec le choix de la marche à montrer quand il y en a. */
-function StepGraph({
-  size,
-  pair,
-  step,
-  hasWalkList,
-  picking,
-  onPick,
-}: {
-  size: { width: number; height: number };
-  pair: Pair;
-  step: Step;
-  hasWalkList: boolean;
-  picking: number | null;
-  onPick: (vertex: number) => void;
-}) {
-  const { walks } = step.focus;
-  // Le choix ne vaut que pour cette étape : à la suivante, on repart d'une marche typique.
-  const [choice, setChoice] = useState<{ step: Step; index: number } | null>(null);
-  const shown = choice?.step === step ? choice.index : typicalWalk(walks);
-  const setShown = (index: number) => setChoice({ step, index });
-
-  return (
-    <div className="flex h-full flex-col">
-      <ToyGraph
-        size={{ width: size.width, height: size.height - (hasWalkList ? WALKS_HEIGHT : 0) }}
-        pair={pair}
-        focus={step.focus}
-        walk={walks[shown] ?? null}
-        picking={picking}
-        onPick={onPick}
-      />
-      {walks.length > 0 && picking === null && (
-        <ul className="mx-auto flex max-w-[740px] flex-wrap content-end justify-center gap-1 px-6 pb-5" style={{ height: WALKS_HEIGHT }} aria-label="Marches de cette longueur">
-          {walks.map((walk, i) => (
-            <li key={walk.join('-')}>
-              <button
-                type="button"
-                aria-pressed={i === shown}
-                className={cn(
-                  'rounded-sm border px-2.5 py-1 whitespace-nowrap',
-                  i === shown ? 'border-ink text-ink' : 'border-line text-muted hover:text-ink',
-                )}
-                onClick={() => setShown(i)}
-                onMouseEnter={() => setShown(i)}
-              >
-                {walk.join(' → ')}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-/** Place réservée à la liste des marches, sous le graphe : 12 au plus. */
-const WALKS_HEIGHT = 150;
 
 /** Les flèches gauche et droite changent d'étape, où que soit le focus. */
 function useArrowKeys(onArrow: (direction: 1 | -1) => void) {
