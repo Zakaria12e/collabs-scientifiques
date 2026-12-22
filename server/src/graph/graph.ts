@@ -1,115 +1,121 @@
-/** Une arête, donnée par les identifiants d'origine de ses deux extrémités. */
-export type Edge = readonly [number, number];
+/** Une paire d'auteurs. */
+export type Pair = readonly [number, number];
 
 /**
- * Graphe simple non orienté, stocké en listes d'adjacence.
+ * Graphe simple non orienté, en format CSR (« compressed sparse row »).
  *
- * Les sommets sont numérotés de 0 à n - 1 dans l'ordre croissant de leurs
- * identifiants d'origine. Tous les algorithmes travaillent sur ces indices ;
- * les identifiants ne servent qu'à l'affichage.
+ * Les voisins de tous les sommets sont rangés bout à bout dans `targets`. Ceux
+ * de u occupent les cases offsets[u] à offsets[u + 1] - 1, par numéro croissant.
  *
- * Un graphe ne change jamais après sa création. Retirer une arête donne un
- * nouveau graphe (voir `withoutEdge`).
+ * Un sommet est un auteur, désigné par son numéro. Un auteur qui n'a encore
+ * rien publié a un degré nul : il est absent du graphe.
  */
 export class Graph {
-  /** ids[i] est l'identifiant d'origine du sommet i. */
-  readonly ids: Int32Array;
-  /** neighbors[i] est Γ(i), trié par indice croissant. */
-  readonly neighbors: readonly Int32Array[];
-  readonly edgeCount: number;
-  private readonly indexById: ReadonlyMap<number, number>;
+  readonly offsets: Int32Array;
+  readonly targets: Int32Array;
 
-  private constructor(
-    ids: Int32Array,
-    neighbors: readonly Int32Array[],
-    edgeCount: number,
-    indexById: ReadonlyMap<number, number>,
-  ) {
-    this.ids = ids;
-    this.neighbors = neighbors;
-    this.edgeCount = edgeCount;
-    this.indexById = indexById;
+  private constructor(offsets: Int32Array, targets: Int32Array) {
+    this.offsets = offsets;
+    this.targets = targets;
   }
 
   /**
-   * Construit le graphe simple associé à une liste d'arêtes : les boucles sont
-   * retirées et les deux sens d'une même arête sont fusionnés.
+   * Construit le graphe à partir des paires (sources[i], destinations[i]).
    *
-   * @param vertexIds tous les sommets, y compris ceux qui n'ont aucune arête
+   * Une paire citée plusieurs fois, dans un sens ou dans l'autre, ne donne
+   * qu'une arête. Les boucles sont ignorées.
    */
-  static fromEdges(vertexIds: Iterable<number>, edges: Iterable<Edge>): Graph {
-    const ids = Int32Array.from(new Set(vertexIds)).sort();
-    const indexById = new Map<number, number>();
-    ids.forEach((id, index) => indexById.set(id, index));
+  static fromPairs(
+    vertexCount: number,
+    sources: ArrayLike<number>,
+    destinations: ArrayLike<number>,
+  ): Graph {
+    // 1. Compter les voisins de chaque sommet, répétitions comprises.
+    const starts = new Int32Array(vertexCount + 1);
+    for (let i = 0; i < sources.length; i++) {
+      if (sources[i] === destinations[i]) continue;
+      starts[sources[i] + 1]++;
+      starts[destinations[i] + 1]++;
+    }
+    for (let u = 0; u < vertexCount; u++) starts[u + 1] += starts[u];
 
-    const neighborSets = Array.from(ids, () => new Set<number>());
-    for (const [idA, idB] of edges) {
-      const a = indexById.get(idA);
-      const b = indexById.get(idB);
-      if (a === undefined || b === undefined) {
-        throw new Error(`L'arête ${idA}-${idB} utilise un sommet absent du graphe.`);
-      }
+    // 2. Ranger chaque voisin dans la zone de son sommet.
+    const entries = new Int32Array(starts[vertexCount]);
+    const next = starts.slice();
+    for (let i = 0; i < sources.length; i++) {
+      const a = sources[i];
+      const b = destinations[i];
       if (a === b) continue;
-      neighborSets[a].add(b);
-      neighborSets[b].add(a);
+      entries[next[a]++] = b;
+      entries[next[b]++] = a;
     }
 
-    const neighbors = neighborSets.map((set) => Int32Array.from(set).sort());
-    const degreeSum = neighbors.reduce((sum, list) => sum + list.length, 0);
-    return new Graph(ids, neighbors, degreeSum / 2, indexById);
+    // 3. Trier chaque zone : les répétitions se suivent, on n'en garde qu'une.
+    const offsets = new Int32Array(vertexCount + 1);
+    let length = 0;
+    for (let u = 0; u < vertexCount; u++) {
+      const zone = entries.subarray(starts[u], starts[u + 1]).sort();
+      for (let i = 0; i < zone.length; i++) {
+        // On écrit toujours avant la zone en cours de lecture, ou sur place.
+        if (i === 0 || zone[i] !== entries[length - 1]) entries[length++] = zone[i];
+      }
+      offsets[u + 1] = length;
+    }
+    return new Graph(offsets, entries.slice(0, length));
   }
 
+  /** Nombre de numéros d'auteurs, y compris ceux qui sont encore absents. */
   get vertexCount(): number {
-    return this.ids.length;
+    return this.offsets.length - 1;
+  }
+
+  get edgeCount(): number {
+    return this.targets.length / 2;
   }
 
   /** k(u), le nombre de voisins de u. */
   degree(u: number): number {
-    return this.neighbors[u].length;
+    return this.offsets[u + 1] - this.offsets[u];
   }
 
-  /** Indice du sommet qui porte cet identifiant, ou `undefined` s'il n'existe pas. */
-  indexOf(id: number): number | undefined {
-    return this.indexById.get(id);
+  /** Vrai si l'auteur a déjà publié avec quelqu'un. */
+  isPresent(u: number): boolean {
+    return this.degree(u) > 0;
   }
 
-  /** Recherche dichotomique de v dans Γ(u). */
+  /** Γ(u), par numéro croissant. C'est une vue : ne pas la modifier. */
+  neighborsOf(u: number): Int32Array {
+    return this.targets.subarray(this.offsets[u], this.offsets[u + 1]);
+  }
+
+  /** Recherche dichotomique de v parmi les voisins de u. */
   hasEdge(u: number, v: number): boolean {
-    const list = this.neighbors[u];
-    let low = 0;
-    let high = list.length - 1;
+    let low = this.offsets[u];
+    let high = this.offsets[u + 1] - 1;
     while (low <= high) {
       const middle = (low + high) >> 1;
-      if (list[middle] === v) return true;
-      if (list[middle] < v) low = middle + 1;
+      if (this.targets[middle] === v) return true;
+      if (this.targets[middle] < v) low = middle + 1;
       else high = middle - 1;
     }
     return false;
   }
 
-  /** Chaque arête une seule fois, sous la forme [u, v] avec u < v (indices). */
-  *edges(): Generator<[number, number]> {
-    for (let u = 0; u < this.vertexCount; u++) {
-      for (const v of this.neighbors[u]) {
-        if (u < v) yield [u, v];
-      }
+  /** Γ(u) ∩ Γ(v), obtenu en fusionnant les deux listes triées. */
+  commonNeighbors(u: number, v: number): number[] {
+    const a = this.neighborsOf(u);
+    const b = this.neighborsOf(v);
+    const common: number[] = [];
+    let i = 0;
+    let j = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) {
+        common.push(a[i]);
+        i++;
+        j++;
+      } else if (a[i] < b[j]) i++;
+      else j++;
     }
-  }
-
-  /**
-   * Le même graphe sans l'arête {a, b} (indices).
-   *
-   * Seules les listes de a et de b sont recopiées, les autres sont partagées.
-   * Le graphe d'origine reste intact : c'est ce qui permet de cacher un lien
-   * pour une requête sans gêner les autres.
-   */
-  withoutEdge(a: number, b: number): Graph {
-    if (!this.hasEdge(a, b)) {
-      throw new Error(`Les sommets ${this.ids[a]} et ${this.ids[b]} ne sont pas reliés.`);
-    }
-    const neighbors = this.neighbors.slice();
-    neighbors[a] = this.neighbors[a].filter((v) => v !== b);
-    neighbors[b] = this.neighbors[b].filter((v) => v !== a);
-    return new Graph(this.ids, neighbors, this.edgeCount - 1, this.indexById);
+    return common;
   }
 }

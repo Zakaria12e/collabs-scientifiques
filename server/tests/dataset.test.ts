@@ -1,54 +1,54 @@
 import { describe, expect, it } from 'vitest';
-import { connectedComponents } from '../src/graph/components.ts';
-import { loadDataset } from '../src/graph/load.ts';
-import { largestEigenvalue } from '../src/graph/spectral.ts';
-import { degreeStatistics, diameter, triangleStatistics } from '../src/graph/statistics.ts';
+import { futureCollaborations } from '../src/evaluation/future.ts';
+import { loadHistory } from '../src/graph/history.ts';
+import { graphStatistics } from '../src/graph/statistics.ts';
+
+const history = loadHistory();
 
 /** Valeurs de contrôle de la section 4 du cahier des charges. */
-describe('ca-GrQc', () => {
-  const { raw, fullGraph, graph } = loadDataset();
+describe('ogbl-collab à la fin de 2017', () => {
+  const graph = history.graphAtYear(2017);
+  const statistics = graphStatistics(graph);
 
-  it('contient 28 980 lignes de données, dont 12 boucles', () => {
-    expect(raw.lineCount).toBe(28_980);
-    expect(raw.loopCount).toBe(12);
+  it('235 868 sommets et 967 632 arêtes', () => {
+    expect(statistics.authorCount).toBe(235_868);
+    expect(statistics.edgeCount).toBe(967_632);
   });
 
-  it('graphe complet : 5 242 sommets, 14 484 arêtes, 355 composantes', () => {
-    expect(fullGraph.vertexCount).toBe(5_242);
-    expect(fullGraph.edgeCount).toBe(14_484);
-    expect(connectedComponents(fullGraph)).toHaveLength(355);
+  it('degré moyen 8,205, médian 4, maximum 382', () => {
+    expect(statistics.meanDegree).toBeCloseTo(8.205, 3);
+    expect(statistics.medianDegree).toBe(4);
+    expect(statistics.maxDegree).toBe(382);
   });
 
-  it('plus grande composante : 4 158 sommets, 13 422 arêtes', () => {
-    expect(graph.vertexCount).toBe(4_158);
-    expect(graph.edgeCount).toBe(13_422);
-    expect(connectedComponents(graph)).toHaveLength(1);
+  it('621 composantes connexes, la plus grande de 232 865 auteurs', () => {
+    expect(statistics.componentCount).toBe(621);
+    expect(statistics.largestComponent).toBe(232_865);
   });
 
-  it('degré moyen 6,456, médian 3, maximum 81 pour le chercheur 21012', () => {
-    const degrees = degreeStatistics(graph);
-    expect(degrees.mean).toBeCloseTo(6.456, 3);
-    expect(degrees.median).toBe(3);
-    expect(degrees.max).toBe(81);
-    expect(degrees.maxId).toBe(21012);
+  it('94 313 paires actives en 2018-2019, dont 56 802 nouvelles (60,2 %)', () => {
+    const { activePairCount, newPairs } = futureCollaborations(history, 2017);
+    expect(activePairCount).toBe(94_313);
+    expect(newPairs).toHaveLength(56_802);
+    expect(newPairs.length / activePairCount).toBeCloseTo(0.602, 3);
   });
 
-  it('47 779 triangles, clustering moyen 0,5569, transitivité 0,6289', () => {
-    const triangles = triangleStatistics(graph);
-    expect(triangles.triangleCount).toBe(47_779);
-    expect(triangles.averageClustering).toBeCloseTo(0.5569, 4);
-    expect(triangles.transitivity).toBeCloseTo(0.6289, 4);
+  it('32,7 % des nouvelles paires ont un voisin commun', () => {
+    const { newPairs } = futureCollaborations(history, 2017);
+    const close = newPairs.filter(([u, v]) => graph.commonNeighbors(u, v).length > 0);
+    expect(close.length / newPairs.length).toBeCloseTo(0.327, 3);
   });
+});
 
-  it('90,7 % des arêtes ont des extrémités avec un voisin commun', () => {
-    expect(triangleStatistics(graph).edgesWithCommonNeighbor).toBeCloseTo(0.907, 3);
-  });
-
-  it('plus grande valeur propre λ₁ = 45,617', () => {
-    expect(largestEigenvalue(graph)).toBeCloseTo(45.617, 3);
-  });
-
-  it('diamètre 17', () => {
-    expect(diameter(graph)).toBe(17);
+/**
+ * En 2017, tous les auteurs sont présents. Ces deux années vérifient que les
+ * absents ne sont pas comptés. Valeurs obtenues à part, avec scipy.
+ */
+describe.each([
+  { year: 2005, authorCount: 91_486, edgeCount: 278_286, componentCount: 2_237, largestComponent: 79_077, maxDegree: 210 },
+  { year: 2009, authorCount: 129_910, edgeCount: 436_439, componentCount: 1_883, largestComponent: 119_433, maxDegree: 229 },
+])('ogbl-collab à la fin de $year', ({ year, ...expected }) => {
+  it('coïncide avec scipy', () => {
+    expect(graphStatistics(history.graphAtYear(year))).toMatchObject(expected);
   });
 });

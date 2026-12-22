@@ -1,36 +1,53 @@
-import { connectedComponents } from '../graph/components.ts';
-import { loadDataset } from '../graph/load.ts';
+import { futureCollaborations, HORIZON } from '../evaluation/future.ts';
+import { loadHistory } from '../graph/history.ts';
 import { largestEigenvalue } from '../graph/spectral.ts';
-import { degreeStatistics, diameter, triangleStatistics } from '../graph/statistics.ts';
+import { graphStatistics } from '../graph/statistics.ts';
 
-/** Affiche les mesures du réseau, toutes calculées à partir du fichier SNAP. */
+/**
+ * Affiche les mesures du graphe à l'année T, toutes calculées à partir du fichier.
+ * Usage : npm run stats, ou npm run stats -- 2009
+ */
+
+const year = Number(process.argv[2] ?? 2017);
+if (!Number.isInteger(year)) {
+  console.error(`« ${process.argv[2]} » n'est pas une année. Essayez : npm run stats -- 2009`);
+  process.exit(1);
+}
 
 const integer = new Intl.NumberFormat('fr-FR');
-const decimal = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 4 });
+const decimal = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 const percent = new Intl.NumberFormat('fr-FR', { style: 'percent', minimumFractionDigits: 1 });
 
-const { raw, fullGraph, graph } = loadDataset();
-const degrees = degreeStatistics(graph);
-const triangles = triangleStatistics(graph);
+const history = loadHistory();
+const graph = history.graphAtYear(year);
+const statistics = graphStatistics(graph);
+const { activePairCount, newPairs } = futureCollaborations(history, year);
+const withCommonNeighbor = newPairs.filter(([u, v]) => graph.commonNeighbors(u, v).length > 0);
 
 const rows: [string, string][] = [
-  ['Lignes de données', integer.format(raw.lineCount)],
-  ['Boucles', integer.format(raw.loopCount)],
-  ['Graphe complet, sommets', integer.format(fullGraph.vertexCount)],
-  ['Graphe complet, arêtes', integer.format(fullGraph.edgeCount)],
-  ['Graphe complet, composantes', integer.format(connectedComponents(fullGraph).length)],
-  ['Plus grande composante, sommets', integer.format(graph.vertexCount)],
-  ['Plus grande composante, arêtes', integer.format(graph.edgeCount)],
-  ['Degré moyen', decimal.format(degrees.mean)],
-  ['Degré médian', integer.format(degrees.median)],
-  ['Degré maximum', `${integer.format(degrees.max)} (chercheur ${degrees.maxId})`],
-  ['Clustering moyen', decimal.format(triangles.averageClustering)],
-  ['Transitivité', decimal.format(triangles.transitivity)],
-  ['Triangles', integer.format(triangles.triangleCount)],
-  ['Diamètre', integer.format(diameter(graph))],
+  ['Sommets', integer.format(statistics.authorCount)],
+  ['Arêtes', integer.format(statistics.edgeCount)],
+  ['Degré moyen', decimal.format(statistics.meanDegree)],
+  ['Degré médian', integer.format(statistics.medianDegree)],
+  ['Degré maximum', integer.format(statistics.maxDegree)],
+  ['Composantes connexes', integer.format(statistics.componentCount)],
+  ['Taille de la plus grande', integer.format(statistics.largestComponent)],
   ['Plus grande valeur propre λ₁', decimal.format(largestEigenvalue(graph))],
-  ['Arêtes avec un voisin commun', percent.format(triangles.edgesWithCommonNeighbor)],
 ];
+if (activePairCount > 0) {
+  rows.push(
+    [`Paires actives en ${year + 1}-${year + HORIZON}`, integer.format(activePairCount)],
+    [
+      'Dont vraiment nouvelles',
+      `${integer.format(newPairs.length)} (${percent.format(newPairs.length / activePairCount)})`,
+    ],
+    [
+      `Nouvelles avec un voisin commun en ${year}`,
+      percent.format(withCommonNeighbor.length / newPairs.length),
+    ],
+  );
+}
 
+console.log(`Graphe à la fin de ${year}`);
 const width = Math.max(...rows.map(([label]) => label.length));
 for (const [label, value] of rows) console.log(`${label.padEnd(width)}  ${value}`);
