@@ -13,7 +13,6 @@ import { PREDICTION_COUNT, type Epoch } from './protocol.ts';
 
 export interface MethodResult {
   id: EvaluatedId;
-  name: string;
   /** Part des auteurs dont au moins une des 10 prédictions est juste. */
   success: Estimate;
   /** Part de prédictions justes parmi les 10. */
@@ -67,9 +66,8 @@ export function judgeEpoch(epoch: Epoch, answers: Answers): EpochResults {
   );
 
   const methods = evaluatedMethods.map(
-    ({ id, name }, m): MethodResult => ({
+    ({ id }, m): MethodResult => ({
       id,
-      name,
       success: estimateShare(hits[m].map((count) => count > 0)),
       // On divise toujours par 10, même si la méthode a trouvé moins de candidats.
       precision: estimateMean(hits[m].map((count) => count / PREDICTION_COUNT)),
@@ -98,9 +96,8 @@ export function judgeEpoch(epoch: Epoch, answers: Answers): EpochResults {
 export function averageEpochs(epochs: readonly Results[]): Results {
   const average = (pick: (epoch: Results) => Estimate) => averageEstimates(epochs.map(pick));
   const methods = epochs[0].methods.map(
-    ({ id, name }, m): MethodResult => ({
+    ({ id }, m): MethodResult => ({
       id,
-      name,
       success: average((epoch) => epoch.methods[m].success),
       precision: average((epoch) => epoch.methods[m].precision),
       auc: average((epoch) => epoch.methods[m].auc),

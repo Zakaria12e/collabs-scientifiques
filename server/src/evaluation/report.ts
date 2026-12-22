@@ -1,5 +1,7 @@
-import type { StoredResults } from '../results/files.ts';
-import { standing, type MethodResult, type Results } from './evaluate.ts';
+import type { StoredResults } from '../storage/index.ts';
+import { findDiscoveries } from './discoveries.ts';
+import { standing, type EpochResults, type MethodResult, type Results } from './evaluate.ts';
+import { methodName } from './methods.ts';
 import type { Estimate } from './metrics.ts';
 
 const decimals = (digits: number) =>
@@ -12,7 +14,7 @@ const percent = new Intl.NumberFormat('fr-FR', { style: 'percent', minimumFracti
 
 const withMargin = ({ value, margin }: Estimate, format = number) =>
   `${format.format(value)} ± ${format.format(margin)}`;
-const names = (methods: readonly MethodResult[]) => methods.map(({ name }) => name).join(', ');
+const names = (methods: readonly MethodResult[]) => methods.map(({ id }) => methodName(id)).join(', ');
 
 /** Les résultats de l'évaluation, sous forme de texte. */
 export function formatReport({ epochs, average, durationSeconds }: StoredResults['evaluation']): string {
@@ -29,8 +31,8 @@ export function formatReport({ epochs, average, durationSeconds }: StoredResults
     'Succès@10 par époque',
     table(
       ['Méthode', ...epochs.map(({ year }) => String(year))],
-      average.methods.map(({ name }, m) => [
-        name,
+      average.methods.map(({ id }, m) => [
+        methodName(id),
         ...epochs.map(({ methods }) => withMargin(methods[m].success)),
       ]),
     ),
@@ -40,7 +42,7 @@ export function formatReport({ epochs, average, durationSeconds }: StoredResults
     table(
       ['Méthode', ...epochs.map(({ year }) => String(year))],
       average.methods
-        .map(({ name }, m) => [name, ...epochs.map(({ methods }) => withMargin(methods[m].auc))])
+        .map(({ id }, m) => [methodName(id), ...epochs.map(({ methods }) => withMargin(methods[m].auc))])
         .slice(0, -1),
     ),
     '',
@@ -55,6 +57,9 @@ export function formatReport({ epochs, average, durationSeconds }: StoredResults
       ]),
     ),
     '',
+    'Découvertes (moyenne des époques)',
+    ...discoveries(epochs, average),
+    '',
     `Durée totale du calcul : ${integer.format(Math.round(durationSeconds))} s`,
   ].join('\n');
 }
@@ -62,8 +67,8 @@ export function formatReport({ epochs, average, durationSeconds }: StoredResults
 function resultsTable({ methods }: Results): string {
   return table(
     ['Méthode', 'Succès@10', 'Précision@10', 'AUC'],
-    methods.map(({ id, name, success, precision, auc }) => [
-      name,
+    methods.map(({ id, success, precision, auc }) => [
+      methodName(id),
       withMargin(success),
       withMargin(precision, fineNumber),
       // La référence est un tirage de 10 candidats : l'AUC ne la concerne pas.
@@ -78,10 +83,33 @@ function conclusions(results: Results): string[] {
     const { top, tied, behind } = standing(results, measure);
     const verdict =
       tied.length === 0
-        ? `${top.name} devance toutes les autres méthodes.`
+        ? `${methodName(top.id)} devance toutes les autres méthodes.`
         : `on ne peut pas départager ${names([top, ...tied])}.`;
     return `${label} : ${verdict}${tied.length > 0 && behind.length > 0 ? ` Derrière, avec un écart supérieur à la marge : ${names(behind)}.` : ''}`;
   });
+}
+
+function discoveries(epochs: readonly EpochResults[], average: Results): string[] {
+  const found = findDiscoveries(epochs, average);
+  const lines = [
+    `Prédire le futur est difficile : le meilleur succès@10 est de ${withMargin(found.hardToPredict.bestSuccess)}.`,
+  ];
+  if (found.misleadingAuc) {
+    const { id, auc, neighborhoodAuc, success, referenceSuccess } = found.misleadingAuc;
+    lines.push(
+      `Une bonne AUC peut mentir : ${methodName(id)} a une AUC de ${withMargin(auc)}, contre ${withMargin(neighborhoodAuc)} au mieux pour le voisinage. Son succès@10 est pourtant de ${withMargin(success)}, moins bien que le hasard parmi les voisins des voisins (${withMargin(referenceSuccess)}).`,
+    );
+  }
+  lines.push(
+    `Nouvelles paires sans aucun voisin commun : ${found.noCommonNeighbor.map(({ year, share }) => `${percent.format(share)} en ${year}`).join(', ')}.`,
+  );
+  if (found.bestCompromise) {
+    const { id, success, auc, neighborhoodAuc } = found.bestCompromise;
+    lines.push(
+      `${methodName(id)} est le meilleur compromis : à égalité en tête en succès@10 (${withMargin(success)}), avec une AUC de ${withMargin(auc)}, contre ${withMargin(neighborhoodAuc)} au mieux pour le voisinage.`,
+    );
+  }
+  return lines.map((line, i) => `${i + 1}. ${line}`);
 }
 
 function table(header: string[], rows: string[][]): string {
