@@ -20,6 +20,8 @@ const names = (methods: readonly MethodResult[]) => methods.map(({ id }) => meth
 export function formatReport({ epochs, average, durationSeconds }: StoredResults['evaluation']): string {
   const latest = epochs[epochs.length - 1];
   return [
+    POPULATION,
+    '',
     `T = ${latest.year}`,
     resultsTable(latest),
     ...conclusions(latest),
@@ -89,10 +91,13 @@ function conclusions(results: Results): string[] {
   });
 }
 
+/** Le succès@10 ne se mesure que là où il y avait quelque chose à prédire. */
+const POPULATION = 'Succès@10 : parmi les chercheurs qui ont eu de nouvelles collaborations (et au moins 5 collaborateurs).';
+
 function discoveries(epochs: readonly EpochResults[], average: Results): string[] {
   const found = findDiscoveries(epochs, average);
   const lines = [
-    `Prédire le futur est difficile : le meilleur succès@10 est de ${withMargin(found.hardToPredict.bestSuccess)}.`,
+    `Prédire le futur est difficile : le meilleur succès@10 est de ${withMargin(found.hardToPredict.bestSuccess)} parmi les chercheurs qui ont eu de nouvelles collaborations.`,
   ];
   if (found.misleadingAuc) {
     const { id, auc, neighborhoodAuc, success, referenceSuccess } = found.misleadingAuc;

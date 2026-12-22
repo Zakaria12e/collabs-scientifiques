@@ -13,7 +13,10 @@ import { PREDICTION_COUNT, type Epoch } from './protocol.ts';
 
 export interface MethodResult {
   id: EvaluatedId;
-  /** Part des auteurs dont au moins une des 10 prédictions est juste. */
+  /**
+   * Part des auteurs dont au moins une des 10 prédictions est juste, parmi ceux
+   * qui ont eu de nouvelles collaborations.
+   */
   success: Estimate;
   /** Part de prédictions justes parmi les 10. */
   precision: Estimate;
