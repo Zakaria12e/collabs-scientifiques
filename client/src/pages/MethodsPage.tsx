@@ -116,7 +116,7 @@ export default function MethodsPage() {
       </main>
 
       <aside className="min-h-0 overflow-y-auto border-line bg-surface p-6 max-wide:border-t wide:border-l">
-        <Calculation method={method} pair={pair} steps={steps} index={shownIndex} isExplained />
+        <Calculation method={method} pair={pair} steps={steps} index={shownIndex} />
       </aside>
 
       <footer className="flex items-center border-t border-line max-wide:flex-col max-wide:gap-4 max-wide:p-6 wide:col-span-2">

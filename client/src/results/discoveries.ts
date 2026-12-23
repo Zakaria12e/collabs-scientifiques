@@ -12,10 +12,10 @@ export interface DiscoveryText {
 }
 
 /** « Attachement préférentiel » devient « l'attachement préférentiel » ; Katz reste Katz. */
-export const inSentence = (name: string) => (name.startsWith('A') ? `l'${name[0].toLowerCase()}${name.slice(1)}` : name);
+const inSentence = (name: string) => (name.startsWith('A') ? `l'${name[0].toLowerCase()}${name.slice(1)}` : name);
 
 /** Part moyenne des nouvelles collaborations sans voisin commun. */
-export const meanShare = ({ noCommonNeighbor }: Discoveries) =>
+const meanShare = ({ noCommonNeighbor }: Discoveries) =>
   noCommonNeighbor.reduce((sum, { share }) => sum + share, 0) / noCommonNeighbor.length;
 
 /**
