@@ -1,7 +1,6 @@
 import type { Discoveries } from './evaluation/discoveries.ts';
 import type { EpochResults, Results } from './evaluation/evaluate.ts';
 import type { EvaluatedId } from './evaluation/methods.ts';
-import type { GraphStatistics } from './graph/statistics.ts';
 import type { MethodId } from './predictors/predictor.ts';
 
 /**
@@ -11,14 +10,6 @@ import type { MethodId } from './predictors/predictor.ts';
 
 export type { Discoveries, EpochResults, EvaluatedId, MethodId, Results };
 export type { Estimate } from './evaluation/metrics.ts';
-
-/** Le graphe à la fin de l'année T, en quelques chiffres. */
-export interface NetworkResponse extends GraphStatistics {
-  year: number;
-  /** Les années qu'on peut choisir. */
-  timeline: { firstYear: number; lastYear: number };
-  largestEigenvalue: number;
-}
 
 /** Les résultats enregistrés par `npm run precompute`. */
 export interface EvaluationResponse {

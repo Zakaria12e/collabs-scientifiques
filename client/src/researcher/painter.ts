@@ -30,15 +30,15 @@ export class Painter {
    * On part des éléments à l'écran, pas de ceux de la scène : ce que la scène ne
    * contient plus doit être effacé, sinon il resterait figé.
    *
-   * @param lit une prédiction estompée redevient nette quand on l'allume
+   * @param brightId une prédiction estompée redevient nette pendant qu'on la survole
    */
-  paint(scene: Scene, edgeOpacity: number, lit: ReadonlySet<number> | null): void {
+  paint(scene: Scene, edgeOpacity: number, brightId: number | null): void {
     const { center, rings } = scene;
     [rings.first, rings.second, rings.third].forEach((radius, i) => {
       set(this.rings[i], { cx: center.x, cy: center.y, r: radius, 'stroke-opacity': i === 2 ? rings.thirdPresence : 1 });
     });
 
-    for (const layer of this.layers) paintLayer(layer, scene.actors.get(layer.id), center, lit?.has(layer.id) ?? false);
+    for (const layer of this.layers) paintLayer(layer, scene.actors.get(layer.id), center, layer.id === brightId);
 
     for (const { key, line } of this.edges) {
       const edge = scene.edges.get(key);
